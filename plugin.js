@@ -1,15 +1,18 @@
 /* ============================================================
-   SusejingOst — 0.1.1 «La banda sonora de tus juegos»
+   SusejingOst — 0.1.2 «La banda sonora de tus juegos»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
    Sin dependencias. apiVersion 8 + cola (enhancements 32).
-   0.1.1: URLs reales del catálogo verificadas (top40, top-100-newly-added,
-   playstation, nintendo-snes, pc-9801...) — las del 0.1.0 eran 404.
+   0.1.2: LOS IDS DE ITEM VAN SIN DOS PUNTOS (contrato:
+   itemIdPattern ^[A-Za-z0-9._~-]{1,128}$ — Kino descartaba en
+   silencio cada item con id "a:slug": de ahí el «no tiene
+   catálogos»). Máximo 4 peticiones en vuelo en home. search
+   acepta el objeto de Kino (q.q) o texto plano.
    ============================================================ */
 'use strict';
 
-const VERSION = '0.1.1';
+const VERSION = '0.1.2';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -71,6 +74,20 @@ async function conCache(llave, traerFresco) {
   return fresco;
 }
 
+// Kino permite 6 peticiones en vuelo por plugin: nunca más de 4 a la vez.
+async function enPocoAPoco(lista, limite, fn) {
+  const out = new Array(lista.length);
+  let siguiente = 0;
+  async function obrera() {
+    while (siguiente < lista.length) {
+      const i = siguiente++;
+      out[i] = await fn(lista[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limite, lista.length) }, obrera));
+  return out;
+}
+
 /* ---------- Parseo de listados (tablas albumList) ---------- */
 
 const TIPOS = ['Gamerip', 'Soundtrack', 'Single', 'Arrangement', 'Remix', 'Compilation', 'Inspired'];
@@ -109,7 +126,8 @@ function parseListado(html) {
     const ano = (texto.match(/\b(19|20)\d{2}\b/) || [''])[0];
     const artist = [ficha, tipo, ano].filter(Boolean).join(' · ');
 
-    items.push({ id: 'a:' + slug, ref: 'a:' + slug, title: titulo, kind: 'music', poster: poster, artist: artist || undefined });
+    // OJO: el id del item va SOLO el slug, sin prefijo: itemIdPattern no admite dos puntos.
+    items.push({ id: slug, ref: 'a:' + slug, title: titulo, kind: 'music', poster: poster, artist: artist || undefined });
     if (items.length >= 60) break;
   }
   return items;
@@ -177,24 +195,25 @@ function listaDe(id) {
 /* ---------- Capacidades ---------- */
 
 export async function home() {
-  const filas = [];
-  const resultados = await Promise.allSettled(LISTAS.map(function (l) {
-    return conCache('lista:' + l.id + ':1', async function () {
-      return parseListado(await traer(l.ruta));
-    });
-  }));
-  for (let i = 0; i < resultados.length; i++) {
-    const r = resultados[i];
-    if (r.status !== 'fulfilled') continue; // una lista caída no tumba el Inicio
-    const items = r.value;
-    if (items && items.length) {
-      filas.push({ id: 'fila-' + LISTAS[i].id, title: LISTAS[i].titulo, ref: 'l:' + LISTAS[i].id, items: items });
+  // Una fila por lista; la que falle se salta y no tumba el Inicio.
+  const filas = await enPocoAPoco(LISTAS, 4, async function (l) {
+    try {
+      const items = await conCache('lista:' + l.id + ':1', async function () {
+        return parseListado(await traer(l.ruta));
+      });
+      if (items && items.length) {
+        return { id: 'fila-' + l.id, title: l.titulo, ref: 'l:' + l.id, items: items };
+      }
+      return null;
+    } catch (e) {
+      return null; // una lista caída no tumba el Inicio
     }
-  }
-  if (!filas.length) {
+  });
+  const buenas = filas.filter(Boolean);
+  if (!buenas.length) {
     throw kino.error('unavailable', 'KHInsider no respondió: toca Reintentar (o usa Sondear en los ajustes).');
   }
-  return filas;
+  return buenas;
 }
 
 export async function browse(ref, cursor) {
@@ -211,7 +230,8 @@ export async function browse(ref, cursor) {
 }
 
 export async function search(q) {
-  const texto = String(q || '').trim();
+  // Kino manda un objeto { q, originalTitle, altTitles, type }; acepta también texto plano.
+  const texto = String(q && typeof q === 'object' && q.q !== undefined ? q.q : (typeof q === 'string' ? q : '')).trim();
   if (texto.length < 2) return [];
   const html = await traer('/search?search=' + encodeURIComponent(texto));
   const items = parseListado(html);
@@ -224,16 +244,19 @@ export async function episodes(ref) {
   const album = await conCache('album:' + slug, async function () {
     return parseAlbum(await traer('/game-soundtracks/album/' + encodeURIComponent(slug)), slug);
   });
+  const serie = { title: album.titulo };
+  if (album.cover) serie.poster = album.cover;
   const eps = album.pistas.map(function (p, i) {
-    return {
+    const e = {
       season: 1,
       number: i + 1,
       ref: 't:' + encodeURIComponent(p.url),
-      title: p.nombre,
-      artist: album.titulo
+      title: p.nombre
     };
+    if (album.cover) e.still = album.cover;
+    return e;
   });
-  return { episodes: eps };
+  return { series: serie, episodes: eps };
 }
 
 export async function resolve(ref) {
@@ -253,7 +276,7 @@ export async function resolve(ref) {
 
 export async function settingsStatus() {
   try {
-    const html = await traer('/');
+    await traer('/');
     return { status: 'KHInsider accesible ✓' };
   } catch (e) {
     return { status: 'Sin conexión con KHInsider' };
