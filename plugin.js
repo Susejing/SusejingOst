@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.2.0 «Explorar»
+   SusejingOst — 0.2.1 «Explorar»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -648,21 +648,21 @@ export async function screen(ctx) {
     }
   } else if (ruta === 'plataformas') {
     const lista = listaPlataformas();
-    cuerpo = { type: 'SingleChildScrollView', child: { type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
+    cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
       { type: 'Text', text: 'Plataformas', textEn: 'Platforms', style: 'h3' },
       filaDeBotones(lista.map(function (p) { return botonRef(p.nombre, 'plat:' + p.slug, es); }))
-    ] } };
+    ] } ] };
   } else if (ruta === 'anios') {
     const actual = new Date().getFullYear();
     const anos = [];
     for (let a = actual; a >= 1990; a--) anos.push(a);
-    cuerpo = { type: 'SingleChildScrollView', child: { type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
+    cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
       { type: 'Text', text: 'Años', textEn: 'Years', style: 'h3' },
       filaDeBotones(anos.map(function (a) { return botonRef(String(a), 'anio:' + a, es); }))
-    ] } };
+    ] } ] };
   } else {
     // main: búsqueda + tipos + plataformas + años
-    cuerpo = { type: 'SingleChildScrollView', child: { type: 'Column', gap: 16, padding: { compact: 12, expanded: 24 }, children: [
+    cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 16, padding: { compact: 12, expanded: 24 }, children: [
       { type: 'TextField', key: 'q',
         labelText: es ? 'Buscar álbumes o canciones' : 'Search albums or songs',
         labelTextEn: 'Search albums or songs',
@@ -674,7 +674,7 @@ export async function screen(ctx) {
       seccion('Años', 'Years', [2026, 2025, 2024, 2023, 2022, 2021].map(function (a) {
         return botonRef(String(a), 'anio:' + a, es);
       }).concat([{ type: 'TextButton', key: 'b-mas-anios', labelText: es ? 'Todos los años' : 'All years', labelTextEn: 'All years', onPressed: 'verAnios' }]))
-    ] } };
+    ] } ] };
   }
 
   return { type: 'Scaffold', appBar: barra, body: cuerpo };
