@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.2.2 «Portadas nítidas»
+   SusejingOst — 0.3.0 «Las tres»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -441,7 +441,7 @@ function rutaDeLista(id) {
   m = /^anio:(\d{4})$/.exec(id);
   if (m) return '/game-soundtracks/year/' + m[1];
   m = /^letra:([a-z]{1})$/.exec(id);
-  if (m) return '/game-soundtracks/letter/' + m[1];
+  if (m) return '/game-soundtracks/letter/' + m[1].toUpperCase();
   return null;
 }
 
@@ -626,6 +626,68 @@ function botonRef(nombre, ref, es) {
   };
 }
 
+/* ---------- Favoritos y biblioteca (llaves SIN versión: sobreviven a las actualizaciones) ---------- */
+
+function leerJson(k, porDefecto) {
+  try {
+    const crudo = kino.storage.get(k);
+    if (!crudo) return porDefecto;
+    const v = JSON.parse(crudo);
+    return (v && typeof v === 'object') ? v : porDefecto;
+  } catch (e) { return porDefecto; }
+}
+
+function leerFavs() {
+  const o = leerJson('susejingost:favs', {});
+  const limpio = {};
+  for (const k in o) { if (o[k] && o[k].titulo) limpio[k] = o[k]; }
+  return limpio;
+}
+
+function guardarFavs(f) {
+  try { kino.storage.set('susejingost:favs', JSON.stringify(f)); } catch (e) { /* sin sitio: no pasa nada */ }
+}
+
+function leerRecientes() {
+  const v = leerJson('susejingost:recientes', []);
+  return Array.isArray(v) ? v.filter(function (x) { return x && x.slug && x.titulo; }) : [];
+}
+
+function registrarReciente(item) {
+  if (!item || !item.slug) return;
+  const lista = leerRecientes().filter(function (x) { return x.slug !== item.slug; });
+  lista.unshift({ slug: String(item.slug), titulo: String(item.titulo || item.slug), poster: String(item.poster || ''), at: Date.now() });
+  try { kino.storage.set('susejingost:recientes', JSON.stringify(lista.slice(0, 30))); } catch (e) { /* sin sitio */ }
+}
+
+function alternarFav(item) {
+  if (!item || !item.slug) return null;
+  const f = leerFavs();
+  if (f[item.slug]) { delete f[item.slug]; guardarFavs(f); return false; }
+  f[item.slug] = { titulo: String(item.titulo || item.slug), poster: String(item.poster || ''), at: Date.now() };
+  guardarFavs(f);
+  return true;
+}
+
+// Abrir la página del álbum (la misma que al tocar un ítem del Inicio).
+function irAlAlbum(slug, titulo) {
+  return { go: { title: { ref: 'a:' + slug, kind: 'music', id: slug, title: titulo } } };
+}
+
+// Fila de álbum: un toque abre, pulsación larga alterna el ♥ (docs: ListTile onLongPress).
+function filaDeAlbum(item, marcado, es) {
+  const titulo = String(item.titulo || item.slug);
+  const arg = JSON.stringify({ slug: item.slug, titulo: titulo, poster: item.poster || '' });
+  const fila = {
+    type: 'ListTile', key: 'al-' + item.slug, title: titulo,
+    onTap: irAlAlbum(item.slug, titulo),
+    onLongPress: { event: 'favToggle', arg: arg }
+  };
+  if (item.poster) fila.leading = { type: 'Image', url: String(item.poster), aspect: '1:1' };
+  if (marcado) fila.trailing = { type: 'Icon', name: 'heart' };
+  return fila;
+}
+
 function filaDeBotones(nodos) {
   return { type: 'Row', wrap: true, gap: 8, children: nodos };
 }
@@ -651,9 +713,18 @@ export async function screen(ctx) {
   if (ruta === 'resultados') {
     const res = estado.resultados;
     if (res && Array.isArray(res.items) && res.items.length) {
+      // Cada ítem registra su álbum en la biblioteca al abrirlo (docs screens.md:
+      // el onTap del elemento puede reemplazar la apertura nativa por un evento).
+      const conToque = res.items.map(function (it) {
+        const copia = Object.assign({}, it);
+        if (it && it.ref && /^a:/.test(it.ref)) {
+          copia.onTap = { event: 'verItem', arg: JSON.stringify({ slug: it.ref.slice(2), titulo: it.title || it.ref.slice(2), poster: it.poster || '' }) };
+        }
+        return copia;
+      });
       cuerpo = { type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
         { type: 'Text', text: res.titulo || (es ? 'Resultados' : 'Results'), textEn: res.titulo || 'Results', style: 'h3' },
-        { type: 'titleGrid', items: res.items, columns: 3,
+        { type: 'titleGrid', items: conToque, columns: 3,
           onEndReached: res.next ? 'mas' : undefined,
           loadingMore: false, done: !res.next }
       ] };
@@ -678,21 +749,70 @@ export async function screen(ctx) {
       { type: 'Text', text: 'Años', textEn: 'Years', style: 'h3' },
       filaDeBotones(anos.map(function (a) { return botonRef(String(a), 'anio:' + a, es); }))
     ] } ] };
+  } else if (ruta === 'favoritos') {
+    const f = leerFavs();
+    const slugs = Object.keys(f);
+    if (slugs.length) {
+      cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 8, padding: { compact: 12, expanded: 24 }, children: [
+        { type: 'Text', text: 'Favoritos', textEn: 'Favorites', style: 'h3' },
+        { type: 'Text', text: 'Un toque abre el álbum; mantén pulsado para quitar el ♥.', textEn: 'Tap to open the album; press and hold to remove the ♥.', color: 'muted' }
+      ].concat(slugs.map(function (s) { return filaDeAlbum({ slug: s, titulo: f[s].titulo, poster: f[s].poster }, true, es); })) } ] };
+    } else {
+      cuerpo = { type: 'emptyState',
+        title: es ? 'Sin favoritos' : 'No favorites',
+        textEn: 'Open an album from Library and press and hold to add it here.',
+        text: es ? 'Abre un álbum desde Biblioteca y mantén pulsado para agregarlo aquí.' : 'Open an album from Library and press and hold to add it here.',
+        icon: 'heart' };
+    }
+  } else if (ruta === 'biblioteca') {
+    const rec = leerRecientes();
+    const f = leerFavs();
+    if (rec.length) {
+      cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 8, padding: { compact: 12, expanded: 24 }, children: [
+        { type: 'Text', text: 'Biblioteca', textEn: 'Library', style: 'h3' },
+        { type: 'Text', text: 'Los álbumes que abriste desde Explorar. Un toque abre; mantén pulsado para el ♥.', textEn: 'Albums you opened from Explore. Tap to open; press and hold for the ♥.', color: 'muted' }
+      ].concat(rec.map(function (x) { return filaDeAlbum(x, !!f[x.slug], es); })) } ] };
+    } else {
+      cuerpo = { type: 'emptyState',
+        title: es ? 'Biblioteca vacía' : 'Empty library',
+        textEn: 'Albums you open from Explore will appear here.',
+        text: es ? 'Los álbumes que abras desde Explorar aparecerán aquí.' : 'Albums you open from Explore will appear here.',
+        icon: 'schedule' };
+    }
   } else {
-    // main: búsqueda + tipos + plataformas + años
+    // main: búsqueda + favoritos/biblioteca + recientes + tipos + plataformas + años + letras
+    const f = leerFavs();
+    const rec = leerRecientes().slice(0, 6);
+    const letras = [];
+    for (let c = 0; c < 26; c++) {
+      const L = String.fromCharCode(65 + c);
+      letras.push(botonRef(L, 'letra:' + L.toLowerCase(), es));
+    }
     cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 16, padding: { compact: 12, expanded: 24 }, children: [
       { type: 'TextField', key: 'q',
         labelText: es ? 'Buscar álbumes o canciones' : 'Search albums or songs',
         labelTextEn: 'Search albums or songs',
         onSubmitted: 'buscar' },
+      filaDeBotones([
+        { type: 'TextButton', key: 'b-favoritos', icon: 'heart',
+          labelText: es ? ('Favoritos' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')) : ('Favorites' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')),
+          labelTextEn: 'Favorites', onPressed: 'irFavoritos' },
+        { type: 'TextButton', key: 'b-biblioteca', icon: 'schedule',
+          labelText: es ? 'Biblioteca' : 'Library', labelTextEn: 'Library', onPressed: 'irBiblioteca' }
+      ])
+    ].concat(rec.length ? [seccion('Recientes', 'Recent', rec.map(function (x) {
+      return { type: 'TextButton', key: 'r-' + x.slug, labelText: x.titulo, labelTextEn: x.titulo,
+        onPressed: { event: 'verItem', arg: JSON.stringify({ slug: x.slug, titulo: x.titulo, poster: x.poster || '' }) } };
+    }))] : []).concat([
       seccion('Tipos', 'Types', TIPOS_EXPLORAR.map(function (t) { return botonRef(t.nombre, 'tipo:' + t.slug, es); })),
       seccion('Plataformas', 'Platforms', listaPlataformas().slice(0, 11).map(function (p) {
         return botonRef(p.nombre, 'plat:' + p.slug, es);
       }).concat([{ type: 'TextButton', key: 'b-todas-plataformas', labelText: es ? 'Todas las plataformas' : 'All platforms', labelTextEn: 'All platforms', onPressed: 'verPlataformas' }])),
       seccion('Años', 'Years', [2026, 2025, 2024, 2023, 2022, 2021].map(function (a) {
         return botonRef(String(a), 'anio:' + a, es);
-      }).concat([{ type: 'TextButton', key: 'b-mas-anios', labelText: es ? 'Todos los años' : 'All years', labelTextEn: 'All years', onPressed: 'verAnios' }]))
-    ] } ] };
+      }).concat([{ type: 'TextButton', key: 'b-mas-anios', labelText: es ? 'Todos los años' : 'All years', labelTextEn: 'All years', onPressed: 'verAnios' }])),
+      seccion('Letras', 'Letters', letras)
+    ]) } ] };
   }
 
   return { type: 'Scaffold', appBar: barra, body: cuerpo };
@@ -757,6 +877,32 @@ export async function screenEvent(ev) {
 
   if (nombre === 'verPlataformas') return { route: { push: 'plataformas' } };
   if (nombre === 'verAnios') return { route: { push: 'anios' } };
+  if (nombre === 'irFavoritos') return { route: { push: 'favoritos' } };
+  if (nombre === 'irBiblioteca') return { route: { push: 'biblioteca' } };
+
+  // Abrir un álbum desde Explorar (y dejarlo en la biblioteca).
+  if (nombre === 'verItem') {
+    let d = null;
+    try { d = JSON.parse(String(ev.arg || '')); } catch (e) { d = null; }
+    if (!d || !d.slug) return null;
+    registrarReciente(d);
+    return irAlAlbum(String(d.slug), String(d.titulo || d.slug));
+  }
+
+  // ♥: pulsación larga en una fila de Biblioteca o Favoritos.
+  if (nombre === 'favToggle') {
+    let d = null;
+    try { d = JSON.parse(String(ev.arg || '')); } catch (e) { d = null; }
+    if (!d || !d.slug) return null;
+    const puso = alternarFav(d);
+    return {
+      state: { t: Date.now() },
+      toast: puso
+        ? (es ? 'Agregado a favoritos ♥' : 'Added to favorites ♥')
+        : (es ? 'Quitado de favoritos' : 'Removed from favorites'),
+      toastEn: puso ? 'Added to favorites ♥' : 'Removed from favorites'
+    };
+  }
 
   return null;
 }
