@@ -1,13 +1,15 @@
 /* ============================================================
-   SusejingOst — 0.1.0 «La banda sonora de tus juegos»
+   SusejingOst — 0.1.1 «La banda sonora de tus juegos»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
    Sin dependencias. apiVersion 8 + cola (enhancements 32).
+   0.1.1: URLs reales del catálogo verificadas (top40, top-100-newly-added,
+   playstation, nintendo-snes, pc-9801...) — las del 0.1.0 eran 404.
    ============================================================ */
 'use strict';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -153,15 +155,16 @@ function parseAlbum(html, slug) {
   return { titulo: titulo, cover: cover, pistas: pistas };
 }
 
-/* ---------- Listados del Inicio ---------- */
+/* ---------- Listados del Inicio (URLs verificadas 2 dic 2026) ---------- */
 
 const LISTAS = [
-  { id: 'nuevo', titulo: '🆕 Recién agregados', ruta: '/gamemusic/new' },
-  { id: 'top40', titulo: '🔥 Top 40', ruta: '/top-40' },
-  { id: 'pc98', titulo: '🎴 Galgames · PC-98', ruta: '/game-soundtracks/pc-98' },
-  { id: 'ps1', titulo: '🎭 Galgames · PS1', ruta: '/game-soundtracks/playstation-1' },
-  { id: 'pc88', titulo: '💽 Galgames · PC-88', ruta: '/game-soundtracks/pc-88' },
-  { id: 'snes', titulo: '🎮 Clásicos de SNES', ruta: '/game-soundtracks/snes' }
+  { id: 'nuevo', titulo: '🆕 Recién agregados', ruta: '/top-100-newly-added' },
+  { id: 'top40', titulo: '🔥 Top 40', ruta: '/top40' },
+  { id: 'top1000', titulo: '🏆 Top 1000 de todos los tiempos', ruta: '/all-time-top-1000' },
+  { id: 'favoritos', titulo: '💖 Más favoritas del mundo', ruta: '/most-favorites' },
+  { id: 'pc98', titulo: '🎴 Galgames · PC-98', ruta: '/game-soundtracks/pc-9801' },
+  { id: 'ps1', titulo: '🎭 Galgames · PS1', ruta: '/game-soundtracks/playstation' },
+  { id: 'snes', titulo: '🎮 Clásicos de SNES', ruta: '/game-soundtracks/nintendo-snes' }
 ];
 
 function listaDe(id) {
