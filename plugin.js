@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.1.4 «El CDN del reproductor»
+   SusejingOst — 0.1.5 «La página de la canción»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -27,10 +27,23 @@
    listado (por orden, o por nombre de archivo) y resolve las usa.
    Sondeo nuevo: olera la pista real (status + content-type +
    primeros bytes) y la del songlist, para ver qué recibe Kino.
+   0.1.5: el teléfono CONFIRMÓ con el sondeo: «pista1: 200
+   text/html <!DOCTYPE» — el enlace .mp3 del listado es una
+   PÁGINA (log de Kino: parsing_container_unsupported) y el
+   extractor del álbum no halló el CDN. FIX: (1) regex del packer
+   CONSCIENTE DE COMILLAS ESCAPADAS (payload '(?:\\.|[^'\\])*',
+   como el extractor Python del relay) + decode de \n \' \\ antes
+   de desempacar; (2) leerTracks también acepta tracks:[...] con
+   dos puntos; (3) RESUELVE POR PÁGINA DE LA CANCIÓN (respaldo del
+   relay): si el ref no es del CDN, resolve pide la página, saca
+   de su reproductor la URL directa y la guarda en caché; (4)
+   llaves de caché con VERSION (cada versión rearma la memoria);
+   (5) sondeo: cadenas pista1/página/cdn + diagnóstico del script
+   (¿hay tracks? ¿packer? ¿mediaPath?) con muestra.
    ============================================================ */
 'use strict';
 
-const VERSION = '0.1.4';
+const VERSION = '0.1.5';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -91,7 +104,7 @@ async function traer(ruta) {
 
 // Memoria con TTL en kino.storage (listados y álbumes).
 async function conCache(llave, traerFresco) {
-  const k = 'so:' + llave;
+  const k = 'so:' + VERSION + ':' + llave; // VERSION en la llave: cada versión rearma la memoria
   const hit = kino.storage.get(k);
   if (hit) {
     try { return JSON.parse(hit); } catch (e) { /* memoria vieja rota: va fresco */ }
@@ -192,10 +205,19 @@ function desempacar(payload, radix, count, palabras) {
   return String(payload).replace(/[0-9A-Za-z]+/g, reemplazo);
 }
 
+// Decode de un literal JS string capturado por regex (\n \' \\ ...), sin eval.
+function decadena(s) {
+  return String(s || '').slice(1, -1)
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '\r')
+    .replace(/\\t/g, '\t')
+    .replace(/\\(.)/g, '$1');
+}
+
 // Lee el array `tracks = [...]` de un script (tolera comas colgantes) + mediaPath + extension.
 // Devuelve las URLs directas en orden, o null si el script no trae un reproductor válido.
 function leerTracks(script) {
-  const inicio = script.search(/\btracks\s*=\s*\[/);
+  const inicio = script.search(/\btracks\s*[=:]\s*\[/);
   if (inicio < 0) return null;
   const abre = script.indexOf('[', inicio);
   let profundidad = 0, enCadena = false, escape = false, cierra = -1;
@@ -247,11 +269,13 @@ function extraerCdn(html) {
     let urls = leerTracks(cuerpo);
     if (urls) return urls;
     // El reproductor a veces viaja dentro de un packer p.a.c.k.e.r.
-    const re = /eval\(function\(p,a,c,k,e,[drn]*\)\{[\s\S]*?\}\('(.*?)',(\d+),(\d+),'(.*?)'\.split\('\|'\)/g;
+    // Regex CONSCIENTE de comillas escapadas: los payloads traen \' y parar en la
+    // primera ' cortaba el payload (falla de la 0.1.4 en páginas reales).
+    const re = /eval\(function\(p,a,c,k,e,[drn]*\)\{[\s\S]*?\}\(\s*('(?:\\.|[^'\\])*')\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*('(?:\\.|[^'\\])*')\s*\.\s*split\(\s*'\|'\s*\)/g;
     let m;
     while ((m = re.exec(cuerpo)) !== null) {
       try {
-        const des = desempacar(m[1], parseInt(m[2], 10), parseInt(m[3], 10), m[4]);
+        const des = desempacar(decadena(m[1]), parseInt(m[2], 10), parseInt(m[3], 10), decadena(m[4]));
         urls = leerTracks(des);
         if (urls) return urls;
       } catch (e) { /* packer raro: siguiente */ }
@@ -418,15 +442,49 @@ export async function episodes(ref) {
   return { series: serie, episodes: eps };
 }
 
+// ¿La URL apunta directo al CDN de archivos (un mp3 de verdad)?
+function esCdn(url) {
+  return /^https:\/\/[^\/]*vgm(treasurechest|site)\./.test(String(url || ''));
+}
+
+// Pide la PÁGINA de una canción y saca de su reproductor la URL directa del CDN
+// (el «resolver por página» de khinsider-subsonic-relay). Null si no entrega.
+async function urlDirectaDePagina(urlPagina) {
+  const html = await traer(urlPagina);
+  const urls = extraerCdn(html);
+  if (!urls || !urls.length) return null;
+  const plano = function (u) {
+    try { return dobleDecode(String(u).split('/').pop().replace(/\.mp3.*$/i, '')).toLowerCase(); }
+    catch (e) { return ''; }
+  };
+  const clave = plano(urlPagina);
+  if (clave) {
+    for (let i = 0; i < urls.length; i++) {
+      if (plano(urls[i]) === clave) return urls[i];
+    }
+  }
+  return urls[0];
+}
+
 export async function resolve(ref) {
-  // La URL del mp3 va TAL CUAL la raspó el álbum (obskyr: urljoin sin decodificar).
-  // Decodificarla rompe los %20/%2520 y Kino baja una página de error, no la canción.
   const url = String(ref || '').replace(/^t:/, '');
   if (url.indexOf('http') !== 0 || url.indexOf('.mp3') < 0) {
     throw kino.error('not_found', 'Pista desconocida');
   }
+  // El enlace del listado puede ser una PÁGINA (el sondeo del teléfono lo probó:
+  // 200 text/html): pedirle a su reproductor la URL directa del CDN.
+  let destino = url;
+  if (!esCdn(url)) {
+    destino = await conCache('cancion:' + url, async function () {
+      const directa = await urlDirectaDePagina(url);
+      if (!directa) {
+        throw kino.error('unavailable', 'KHInsider no entregó el archivo de esta pista: toca Reintentar en un rato.');
+      }
+      return directa;
+    });
+  }
   return {
-    url: url,
+    url: destino,
     mime: 'audio/mpeg',
     label: 'KHInsider',
     headers: { Referer: BASE + '/' }
@@ -465,31 +523,52 @@ async function olerMp3(url, etiqueta) {
 export async function action(key) {
   if (key !== 'sonda') return null;
   const lineas = [];
+  // Las listas ya están probadas: una línea corta y al grano.
+  let ok = 0;
   for (let i = 0; i < LISTAS.length; i++) {
-    const l = LISTAS[i];
     try {
-      const html = await traer(l.ruta);
-      const n = parseListado(html).length;
-      lineas.push(l.id + ': ok ' + n + ' álbumes');
-    } catch (e) {
-      lineas.push(l.id + ': FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
-    }
+      parseListado(await traer(LISTAS[i].ruta));
+      ok++;
+    } catch (e) { /* cuenta nada */ }
   }
+  lineas.push('listas: ' + ok + '/' + LISTAS.length);
   try {
     const album = await conCache('sonda-album', async function () {
       return parseAlbum(await traer('/game-soundtracks/album/clannad-video-game-original-soundtrack'), 'x');
     });
     lineas.push('álbum prueba: ' + album.pistas.length + ' pistas');
-    // Disección del mp3: ¿qué recibe de verdad el reproductor?
+    // La cadena completa del mp3: ¿qué es el enlace, qué entrega la página, qué hay en el CDN?
     const primera = album.pistas[0];
     if (primera) {
       lineas.push(await olerMp3(primera.url, 'pista1'));
-      if (primera.urlSonglist) {
-        lineas.push(await olerMp3(primera.urlSonglist, 'songlist'));
+      if (!esCdn(primera.url)) {
+        try {
+          const directa = await conCache('cancion:' + primera.url, async function () {
+            return urlDirectaDePagina(primera.url);
+          });
+          lineas.push(directa ? await olerMp3(directa, 'pista1-cdn') : 'pista1-cdn: la página no entregó URL directa');
+        } catch (e) {
+          lineas.push('pista1-cdn: FALLO ' + String(e && e.message ? e.message : '?').slice(0, 40));
+        }
       }
+      if (primera.urlSonglist) lineas.push(await olerMp3(primera.urlSonglist, 'songlist'));
     }
   } catch (e) {
     lineas.push('álbum de prueba: FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
+  }
+  // Diagnóstico del script del reproductor en la página del álbum.
+  try {
+    const crudo = await conCache('sonda-crudo', async function () {
+      return traer('/game-soundtracks/album/clannad-video-game-original-soundtrack');
+    });
+    const iTracks = crudo.search(/\btracks\b/);
+    const muestra = iTracks >= 0 ? String(crudo).slice(iTracks, iTracks + 60).replace(/\s+/g, ' ') : '(sin tracks)';
+    lineas.push('script: tracks=' + (iTracks >= 0 ? 'sí' : 'no')
+      + ' packer=' + (crudo.indexOf('p,a,c,k,e') >= 0 ? 'sí' : 'no')
+      + ' mediaPath=' + (/\bmediaPath\b/.test(crudo) ? 'sí' : 'no')
+      + ' «' + muestra + '»');
+  } catch (e) {
+    lineas.push('script: FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
   }
   return { message: lineas.join(' | ') };
 }
