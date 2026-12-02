@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.3.0 «Las tres»
+   SusejingOst — 0.3.1 «Enlaces honestos»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -674,13 +674,14 @@ function irAlAlbum(slug, titulo) {
   return { go: { title: { ref: 'a:' + slug, kind: 'music', id: slug, title: titulo } } };
 }
 
-// Fila de álbum: un toque abre, pulsación larga alterna el ♥ (docs: ListTile onLongPress).
+// Fila de álbum: un toque abre (y deja registro en la biblioteca), pulsación
+// larga alterna el ♥ (docs: ListTile onLongPress).
 function filaDeAlbum(item, marcado, es) {
   const titulo = String(item.titulo || item.slug);
   const arg = JSON.stringify({ slug: item.slug, titulo: titulo, poster: item.poster || '' });
   const fila = {
     type: 'ListTile', key: 'al-' + item.slug, title: titulo,
-    onTap: irAlAlbum(item.slug, titulo),
+    onTap: { event: 'verItem', arg: arg },
     onLongPress: { event: 'favToggle', arg: arg }
   };
   if (item.poster) fila.leading = { type: 'Image', url: String(item.poster), aspect: '1:1' };
@@ -713,18 +714,11 @@ export async function screen(ctx) {
   if (ruta === 'resultados') {
     const res = estado.resultados;
     if (res && Array.isArray(res.items) && res.items.length) {
-      // Cada ítem registra su álbum en la biblioteca al abrirlo (docs screens.md:
-      // el onTap del elemento puede reemplazar la apertura nativa por un evento).
-      const conToque = res.items.map(function (it) {
-        const copia = Object.assign({}, it);
-        if (it && it.ref && /^a:/.test(it.ref)) {
-          copia.onTap = { event: 'verItem', arg: JSON.stringify({ slug: it.ref.slice(2), titulo: it.title || it.ref.slice(2), poster: it.poster || '' }) };
-        }
-        return copia;
-      });
+      // Ítems pelados (el esquema de KinoItem es cerrado: un campo de más
+      // tumba la pantalla entera — lección 0.3.1).
       cuerpo = { type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
         { type: 'Text', text: res.titulo || (es ? 'Resultados' : 'Results'), textEn: res.titulo || 'Results', style: 'h3' },
-        { type: 'titleGrid', items: conToque, columns: 3,
+        { type: 'titleGrid', items: res.items, columns: 3,
           onEndReached: res.next ? 'mas' : undefined,
           loadingMore: false, done: !res.next }
       ] };
@@ -755,7 +749,14 @@ export async function screen(ctx) {
     if (slugs.length) {
       cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 8, padding: { compact: 12, expanded: 24 }, children: [
         { type: 'Text', text: 'Favoritos', textEn: 'Favorites', style: 'h3' },
-        { type: 'Text', text: 'Un toque abre el álbum; mantén pulsado para quitar el ♥.', textEn: 'Tap to open the album; press and hold to remove the ♥.', color: 'muted' }
+        { type: 'Text', text: 'Un toque abre el álbum; mantén pulsado para quitar el ♥.', textEn: 'Tap to open the album; press and hold to remove the ♥.', color: 'muted' },
+        { type: 'TextField', key: 'favq',
+          labelText: es ? 'Agregar por nombre: escribe el álbum' : 'Add by name: type the album',
+          labelTextEn: 'Add by name: type the album',
+          onSubmitted: 'agregarFavPorBusqueda' },
+        { type: 'TextButton', key: 'b-agregar-fav', icon: 'add',
+          labelText: es ? 'Agregar a favoritos' : 'Add to favorites', labelTextEn: 'Add to favorites',
+          onPressed: 'agregarFavPorBusqueda' }
       ].concat(slugs.map(function (s) { return filaDeAlbum({ slug: s, titulo: f[s].titulo, poster: f[s].poster }, true, es); })) } ] };
     } else {
       cuerpo = { type: 'emptyState',
@@ -842,7 +843,10 @@ export async function screenEvent(ev) {
   if (nombre === 'buscar') {
     const q = String(ev.value !== undefined && ev.value !== null ? ev.value : ((ev.state && ev.state.inputs && ev.state.inputs.q) || '')).trim();
     if (q.length < 2) return { toast: es ? 'Escribe al menos 2 letras' : 'Type at least 2 letters' };
-    const items = await search(q);
+    let items = [];
+    try { items = await search(q); } catch (e) {
+      return { toast: es ? 'La búsqueda no respondió. Corre «Sondear KHInsider» en los ajustes y mándame el resultado.' : 'Search did not respond. Run the sonde in settings.' };
+    }
     return {
       state: { inputs: { q: '' }, resultados: { ref: null, titulo: '«' + q + '»', items: items, next: null } },
       route: { push: 'resultados' }
@@ -855,11 +859,34 @@ export async function screenEvent(ev) {
     try { const d = JSON.parse(ref); if (d && d.ref) { ref = String(d.ref); titulo = String(d.titulo || ''); } } catch (e) { /* arg plano */ }
     if (!ref) return null;
     if (!titulo) titulo = tituloAmable(ref);
-    const r = await browse(ref, '1');
+    let r;
+    try {
+      r = await browse(ref, '1');
+    } catch (e) {
+      // Enlace que el sitio no conoce (letra/tipo sin página): aviso honesto en vez de tumba la pantalla.
+      return { toast: es ? 'Esa sección no respondió (el enlace puede no existir en el sitio). Corre «Sondear KHInsider» y mándame el resultado.' : 'That section did not respond. Run the sonde in settings.' };
+    }
     return {
       state: { resultados: { ref: ref, titulo: titulo, items: r.items, next: r.next || null } },
       route: { push: 'resultados' }
     };
+  }
+
+  // Agregar a favoritos buscando por nombre: el primer resultado gana.
+  if (nombre === 'agregarFavPorBusqueda') {
+    const q = String(ev.value !== undefined && ev.value !== null ? ev.value : ((ev.state && ev.state.inputs && ev.state.inputs.favq) || '')).trim();
+    if (q.length < 2) return { toast: es ? 'Escribe al menos 2 letras' : 'Type at least 2 letters' };
+    let items = [];
+    try { items = await search(q); } catch (e) {
+      return { toast: es ? 'La búsqueda no respondió. Corre «Sondear KHInsider» en los ajustes.' : 'Search did not respond. Run the sonde in settings.' };
+    }
+    if (!items.length) return { toast: es ? 'No encontré ese álbum' : 'Album not found', toastEn: 'Album not found' };
+    const primero = items[0];
+    const f = leerFavs();
+    if (f[primero.id]) return { state: { t: Date.now() }, toast: (es ? 'Ya está en favoritos: ' : 'Already in favorites: ') + primero.title, toastEn: 'Already in favorites: ' + primero.title };
+    f[primero.id] = { titulo: String(primero.title || primero.id), poster: String(primero.poster || ''), at: Date.now() };
+    guardarFavs(f);
+    return { state: { t: Date.now() }, toast: (es ? 'Agregado a favoritos ♥: ' : 'Added to favorites ♥: ') + primero.title, toastEn: 'Added to favorites ♥: ' + primero.title };
   }
 
   if (nombre === 'mas') {
@@ -1013,6 +1040,10 @@ export async function action(key) {
   } catch (e) {
     lineas.push('letraA: FALLO');
   }
+  // ¿Cuál es la URL correcta de los TIPOS? Tres candidatas, el teléfono juez.
+  try { const t1 = await kino.fetch(BASE + '/ost'); lineas.push('tipoOst: ' + t1.status); } catch (e) { lineas.push('tipoOst: FALLO'); }
+  try { const t2 = await kino.fetch(BASE + '/game-soundtracks/ost'); lineas.push('tipoGS: ' + t2.status); } catch (e) { lineas.push('tipoGS: FALLO'); }
+  try { const t3 = await kino.fetch(BASE + '/game-soundtracks?type=ost'); lineas.push('tipoQ: ' + t3.status); } catch (e) { lineas.push('tipoQ: FALLO'); }
   return { message: lineas.join(' | ') };
 }
 
