@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.1.3 «La pista intacta»
+   SusejingOst — 0.1.4 «El CDN del reproductor»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -16,10 +16,21 @@
    normalizadas: primer <img> de la fila, http→https y relativo→
    dominio completo (de ahí las tarjetas negras). hosts += vgmsite
    .com (CDN de archivos de khinsider, por si el mp3 redirige).
+   0.1.4: el teléfono siguió sin reproducir («video dañado») aunque
+   el sondeo mostró todo ok: el enlace .mp3 del listado NO siempre
+   sirve el archivo crudo. La fuente VERDADERA es el reproductor
+   del sitio: su script trae `tracks = [...]` + mediaPath + extension
+   con las URLs DIRECTAS del CDN (vgmtreasurechest.com) — escuela
+   khinsider-subsonic-relay (su extractor es la fuente primaria;
+   a veces el script viaja en un packer p.a.c.k.e.r: desempacador
+   incluido). parseAlbum empareja esas URLs con las pistas del
+   listado (por orden, o por nombre de archivo) y resolve las usa.
+   Sondeo nuevo: olera la pista real (status + content-type +
+   primeros bytes) y la del songlist, para ver qué recibe Kino.
    ============================================================ */
 'use strict';
 
-const VERSION = '0.1.3';
+const VERSION = '0.1.4';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -161,6 +172,94 @@ function parseListado(html) {
   return items;
 }
 
+/* ---------- El reproductor: URLs directas del CDN ---------- */
+
+// Desempaca un bloque p.a.c.k.e.r (escuela MundoDonghua/AniJing).
+function desempacar(payload, radix, count, palabras) {
+  const DIGITOS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const lista = String(palabras || '').split('|');
+  function reemplazo(token) {
+    if (token.length > 8) return token;
+    let valor = 0;
+    for (let i = 0; i < token.length; i++) {
+      const d = DIGITOS.indexOf(token[i]);
+      if (d < 0 || d >= radix) return token;
+      valor = valor * radix + d;
+      if (valor >= count) return token;
+    }
+    return lista[valor] || token;
+  }
+  return String(payload).replace(/[0-9A-Za-z]+/g, reemplazo);
+}
+
+// Lee el array `tracks = [...]` de un script (tolera comas colgantes) + mediaPath + extension.
+// Devuelve las URLs directas en orden, o null si el script no trae un reproductor válido.
+function leerTracks(script) {
+  const inicio = script.search(/\btracks\s*=\s*\[/);
+  if (inicio < 0) return null;
+  const abre = script.indexOf('[', inicio);
+  let profundidad = 0, enCadena = false, escape = false, cierra = -1;
+  for (let i = abre; i < script.length; i++) {
+    const ch = script[i];
+    if (enCadena) {
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') enCadena = false;
+      continue;
+    }
+    if (ch === '"') enCadena = true;
+    else if (ch === '[' || ch === '{') profundidad++;
+    else if (ch === ']' || ch === '}') {
+      profundidad--;
+      if (profundidad === 0) { cierra = i; break; }
+    }
+  }
+  if (cierra < 0) return null;
+  const literal = script.slice(abre, cierra + 1);
+  let pistas;
+  try { pistas = JSON.parse(literal); }
+  catch (e) {
+    try { pistas = JSON.parse(literal.replace(/,(\s*[\]}])/g, '$1')); }
+    catch (e2) { return null; }
+  }
+  if (!Array.isArray(pistas) || !pistas.length) return null;
+  const mm = /\bmediaPath\s*=\s*(['"])([\s\S]*?)\1/.exec(script);
+  const me = /\bextension\s*=\s*(['"])([\s\S]*?)\1/.exec(script);
+  const prefijo = mm ? mm[2] : '';
+  const sufijo = me ? me[2] : '';
+  const urls = [];
+  for (let i = 0; i < pistas.length; i++) {
+    const t = pistas[i];
+    if (!t || typeof t !== 'object' || typeof t.file !== 'string') return null;
+    const url = t.file.indexOf('https://') === 0 ? t.file : prefijo + t.file + sufijo;
+    if (!/^https:\/\/[^\/]*vgm(treasurechest|site)\./.test(url)) return null;
+    if (url.toLowerCase().indexOf('.mp3') < 0) return null;
+    urls.push(url);
+  }
+  return urls;
+}
+
+// Extrae las URLs directas del CDN (en orden de reproducción) de la página del álbum.
+function extraerCdn(html) {
+  const bloques = html.match(/<script[^>]*>([\s\S]*?)<\/script>/gi) || [];
+  for (let i = 0; i < bloques.length; i++) {
+    const cuerpo = bloques[i].replace(/<\/?script[^>]*>/gi, '');
+    let urls = leerTracks(cuerpo);
+    if (urls) return urls;
+    // El reproductor a veces viaja dentro de un packer p.a.c.k.e.r.
+    const re = /eval\(function\(p,a,c,k,e,[drn]*\)\{[\s\S]*?\}\('(.*?)',(\d+),(\d+),'(.*?)'\.split\('\|'\)/g;
+    let m;
+    while ((m = re.exec(cuerpo)) !== null) {
+      try {
+        const des = desempacar(m[1], parseInt(m[2], 10), parseInt(m[3], 10), m[4]);
+        urls = leerTracks(des);
+        if (urls) return urls;
+      } catch (e) { /* packer raro: siguiente */ }
+    }
+  }
+  return null;
+}
+
 /* ---------- Parseo de álbum (tabla songlist) ---------- */
 
 function parseAlbum(html, slug) {
@@ -191,6 +290,32 @@ function parseAlbum(html, slug) {
     if (!nombre) nombre = 'Pista ' + (pistas.length + 1);
 
     pistas.push({ nombre: nombre, url: url });
+  }
+
+  // URLs directas del CDN (la fuente del reproductor del sitio): el enlace .mp3 del
+  // listado no siempre sirve el archivo crudo y Kino recibía otra cosa («video dañado»).
+  const cdn = extraerCdn(html);
+  if (cdn && cdn.length) {
+    const plano = function (u) {
+      try { return dobleDecode(String(u).split('/').pop().replace(/\.mp3.*$/i, '')).toLowerCase(); }
+      catch (e) { return ''; }
+    };
+    for (let i = 0; i < pistas.length; i++) {
+      let elegida = '';
+      if (cdn.length === pistas.length) elegida = cdn[i];
+      if (!elegida) {
+        const clave = plano(pistas[i].url);
+        if (clave) {
+          for (let j = 0; j < cdn.length; j++) {
+            if (plano(cdn[j]) === clave) { elegida = cdn[j]; break; }
+          }
+        }
+      }
+      if (elegida && elegida !== pistas[i].url) {
+        pistas[i].urlSonglist = pistas[i].url;
+        pistas[i].url = elegida;
+      }
+    }
   }
 
   // Portada grande (tamaño /thumbs/), normalizada; cae a la pequeña si no hay.
@@ -319,6 +444,24 @@ export async function settingsStatus() {
   }
 }
 
+// Pide una pista y confiesa qué trajo: status, tipo y primeros bytes (audio = ID3/FF, página = <!DOCTYPE).
+async function olerMp3(url, etiqueta) {
+  try {
+    const r = await kino.fetch(url);
+    let ct = '';
+    try {
+      const h = r.headers;
+      ct = h ? (typeof h.get === 'function' ? (h.get('content-type') || '') : (h['content-type'] || '')) : '';
+    } catch (e2) { ct = ''; }
+    let cabeza = '';
+    try { cabeza = String(await r.text()).slice(0, 40); } catch (e3) { cabeza = '?'; }
+    const limpio = cabeza.replace(/\s+/g, ' ').replace(/[^ -~]/g, '.').slice(0, 22);
+    return etiqueta + ': ' + r.status + ' ' + (ct || 'sin-tipo') + ' «' + limpio + '»';
+  } catch (e) {
+    return etiqueta + ': FALLO ' + String(e && e.message ? e.message : '?').slice(0, 40);
+  }
+}
+
 export async function action(key) {
   if (key !== 'sonda') return null;
   const lineas = [];
@@ -332,16 +475,23 @@ export async function action(key) {
       lineas.push(l.id + ': FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
     }
   }
-  let pistas = 0;
   try {
     const album = await conCache('sonda-album', async function () {
       return parseAlbum(await traer('/game-soundtracks/album/clannad-video-game-original-soundtrack'), 'x');
     });
-    pistas = album.pistas.length;
+    lineas.push('álbum prueba: ' + album.pistas.length + ' pistas');
+    // Disección del mp3: ¿qué recibe de verdad el reproductor?
+    const primera = album.pistas[0];
+    if (primera) {
+      lineas.push(await olerMp3(primera.url, 'pista1'));
+      if (primera.urlSonglist) {
+        lineas.push(await olerMp3(primera.urlSonglist, 'songlist'));
+      }
+    }
   } catch (e) {
     lineas.push('álbum de prueba: FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
   }
-  return { message: lineas.join(' | ') + ' | álbum prueba: ' + pistas + ' pistas' };
+  return { message: lineas.join(' | ') };
 }
 
 export { VERSION };
