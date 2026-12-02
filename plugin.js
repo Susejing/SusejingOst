@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.1.2 «La banda sonora de tus juegos»
+   SusejingOst — 0.1.3 «La pista intacta»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -9,10 +9,17 @@
    silencio cada item con id "a:slug": de ahí el «no tiene
    catálogos»). Máximo 4 peticiones en vuelo en home. search
    acepta el objeto de Kino (q.q) o texto plano.
+   0.1.3: el mp3 va TAL CUAL está en el HTML (escuela obskyr:
+   urljoin SIN decodificar — el doble decode dejaba espacios
+   crudos en la URL y Kino bajaba una página de error: «El video
+   llegó dañado»). Refs de pista sin encodeURIComponent. Portadas
+   normalizadas: primer <img> de la fila, http→https y relativo→
+   dominio completo (de ahí las tarjetas negras). hosts += vgmsite
+   .com (CDN de archivos de khinsider, por si el mp3 redirige).
    ============================================================ */
 'use strict';
 
-const VERSION = '0.1.2';
+const VERSION = '0.1.3';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -38,6 +45,15 @@ function dobleDecode(s) {
     try { t = decodeURIComponent(t); } catch (e) { break; }
   }
   return t;
+}
+
+// Imagen a URL absoluta https (para portadas: http viejo, relativo y //protocolo).
+function normalizaImagen(u) {
+  u = String(u || '').trim();
+  if (u.indexOf('//') === 0) return 'https:' + u;
+  if (u.indexOf('http://') === 0) return 'https://' + u.slice(7);
+  if (u.indexOf('/') === 0) return BASE + u;
+  return u.indexOf('http') === 0 ? u : '';
 }
 
 function sinMuro(html) {
@@ -111,8 +127,20 @@ function parseListado(html) {
     if (!slug || !titulo || vistos[slug]) continue;
     vistos[slug] = true;
 
-    const c = fila.match(/src="(https:\/\/[^"]*vgmtreasurechest\.com\/soundtracks\/[^"\/]+\/thumbs_small\/[^"]+)"/);
-    const poster = c ? c[1] : undefined;
+    // Portada: el primer <img> de la fila, normalizado (algunas filas traen http://
+    // o src relativo y quedaban en negro). Se prefiere una de /thumbs_small/.
+    let poster;
+    const imagenes = fila.match(/<img[^>]*\ssrc="([^"]+)"/g) || [];
+    const normalizadas = [];
+    for (let g = 0; g < imagenes.length; g++) {
+      const sm = imagenes[g].match(/\ssrc="([^"]+)"/);
+      const u = sm ? normalizaImagen(sm[1]) : '';
+      if (u) normalizadas.push(u);
+    }
+    for (let g = 0; g < normalizadas.length; g++) {
+      if (normalizadas[g].indexOf('thumbs_small') >= 0) { poster = normalizadas[g]; break; }
+    }
+    if (!poster && normalizadas.length) poster = normalizadas[0];
 
     // Ficha corta: plataforma (ancla a /game-soundtracks/<x> que NO sea /album/), tipo y año.
     const texto = limpiar(fila);
@@ -165,10 +193,16 @@ function parseAlbum(html, slug) {
     pistas.push({ nombre: nombre, url: url });
   }
 
-  // Portada grande (la misma del álbum, tamaño /thumbs/).
+  // Portada grande (tamaño /thumbs/), normalizada; cae a la pequeña si no hay.
   let cover;
-  const ci = html.match(/src="(https:\/\/[^"]*vgmtreasurechest\.com\/soundtracks\/[^"\/]+\/thumbs\/[^"]+)"/);
-  if (ci) cover = ci[1];
+  const cands = html.match(/src="([^"]*\/thumbs(?:_small)?\/[^"]+)"/g) || [];
+  for (let g = 0; g < cands.length; g++) {
+    const sm = cands[g].match(/src="([^"]+)"/);
+    const u = sm ? normalizaImagen(sm[1]) : '';
+    if (!u) continue;
+    if (u.indexOf('/thumbs/') >= 0) { cover = u; break; }
+    if (!cover) cover = u;
+  }
 
   return { titulo: titulo, cover: cover, pistas: pistas };
 }
@@ -250,7 +284,7 @@ export async function episodes(ref) {
     const e = {
       season: 1,
       number: i + 1,
-      ref: 't:' + encodeURIComponent(p.url),
+      ref: 't:' + p.url, // tal cual: sin encodeURIComponent (el href ya es la URL pedible)
       title: p.nombre
     };
     if (album.cover) e.still = album.cover;
@@ -260,7 +294,9 @@ export async function episodes(ref) {
 }
 
 export async function resolve(ref) {
-  const url = dobleDecode(String(ref || '').replace(/^t:/, ''));
+  // La URL del mp3 va TAL CUAL la raspó el álbum (obskyr: urljoin sin decodificar).
+  // Decodificarla rompe los %20/%2520 y Kino baja una página de error, no la canción.
+  const url = String(ref || '').replace(/^t:/, '');
   if (url.indexOf('http') !== 0 || url.indexOf('.mp3') < 0) {
     throw kino.error('not_found', 'Pista desconocida');
   }
