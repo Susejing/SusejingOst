@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.1.5 «La página de la canción»
+   SusejingOst — 0.2.0 «Explorar»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -40,10 +40,22 @@
    llaves de caché con VERSION (cada versión rearma la memoria);
    (5) sondeo: cadenas pista1/página/cdn + diagnóstico del script
    (¿hay tracks? ¿packer? ¿mediaPath?) con muestra.
+   0.2.0: PANTALLA PROPIA «Explorar» (apiVersion 8→14, docs
+   screens.md): búsqueda con TextField (onSubmitted), tipos (7
+   rutas verificadas del menú), plataformas del MENÚ REAL del
+   sitio (/console-list scrapeado en open, 7 días de memoria en
+   storage, populares como respaldo), años 1990..actual
+   (/game-soundtracks/year/N, patrón verificado). browse() ahora
+   entiende refs plat:/tipo:/anio:/letra: (letra A se sondea antes
+   de usarla). Rutas internas: main / plataformas / anios /
+   resultados con titleGrid + cargar más (onEndReached). Regla de
+   las pantallas: screen() es vista PURA (lee storage, cero red);
+   la red va en screenEvent (open/buscar/explorar/mas), 20 s por
+   evento. Todo botón lleva gemelo En. Sondeo: +letraA.
    ============================================================ */
 'use strict';
 
-const VERSION = '0.1.5';
+const VERSION = '0.2.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -399,12 +411,28 @@ export async function home() {
   return buenas;
 }
 
+// Ruta de KHInsider para cada ref de lista (Inicio y Explorar).
+// Los valores van validados: solo letras, números y guiones (nunca path injection).
+function rutaDeLista(id) {
+  const l = listaDe(id);
+  if (l) return l.ruta;
+  let m = /^plat:([a-z0-9-]{1,60})$/.exec(id);
+  if (m) return '/game-soundtracks/' + m[1];
+  m = /^tipo:([a-z0-9-]{1,60})$/.exec(id);
+  if (m) return '/' + m[1];
+  m = /^anio:(\d{4})$/.exec(id);
+  if (m) return '/game-soundtracks/year/' + m[1];
+  m = /^letra:([a-z]{1})$/.exec(id);
+  if (m) return '/game-soundtracks/letter/' + m[1];
+  return null;
+}
+
 export async function browse(ref, cursor) {
   const id = String(ref || '').replace(/^l:/, '');
-  const l = listaDe(id);
-  if (!l) throw kino.error('not_found', 'Sección desconocida');
+  const ruta = rutaDeLista(id);
+  if (!ruta) throw kino.error('not_found', 'Sección desconocida');
   const pagina = parseInt(cursor, 10) || 1;
-  const url = l.ruta + (pagina > 1 ? (l.ruta.indexOf('?') >= 0 ? '&' : '?') + 'page=' + pagina : '');
+  const url = ruta + (pagina > 1 ? (ruta.indexOf('?') >= 0 ? '&' : '?') + 'page=' + pagina : '');
   const items = await conCache('lista:' + id + ':' + pagina, async function () {
     return parseListado(await traer(url));
   });
@@ -491,6 +519,230 @@ export async function resolve(ref) {
   };
 }
 
+/* ---------- Pantalla Explorar (apiVersion 14, docs screens.md) ----------
+   screen() es VISTA PURA: nada de red, lee el estado y el storage.
+   La red va en screenEvent: open (plataformas del menú real del
+   sitio, 7 días de memoria), buscar, explorar y mas (20 s por evento). */
+
+const PLATAFORMAS_POPULARES = [ // slugs verificados (menú real del sitio y sondeos del teléfono)
+  { slug: 'playstation', nombre: 'PlayStation' },
+  { slug: 'playstation-2', nombre: 'PlayStation 2' },
+  { slug: 'windows', nombre: 'Windows' },
+  { slug: 'nintendo-snes', nombre: 'Super Nintendo' },
+  { slug: 'pc-9801', nombre: 'PC-98' },
+  { slug: 'pc-8801', nombre: 'PC-88' },
+  { slug: 'fm-towns', nombre: 'FM Towns' },
+  { slug: 'x68000', nombre: 'X68000' },
+  { slug: 'sega-saturn', nombre: 'Sega Saturn' },
+  { slug: 'sega-dreamcast', nombre: 'Sega Dreamcast' },
+  { slug: 'pc-fx', nombre: 'PC-FX' }
+];
+
+const TIPOS_EXPLORAR = [ // rutas verificadas del menú del sitio
+  { slug: 'ost', nombre: 'Soundtracks' },
+  { slug: 'gamerips', nombre: 'Gamerips' },
+  { slug: 'singles', nombre: 'Singles' },
+  { slug: 'arrangements', nombre: 'Arreglos' },
+  { slug: 'remixes', nombre: 'Remixes' },
+  { slug: 'compilations', nombre: 'Compilaciones' },
+  { slug: 'inspired-by', nombre: 'Inspirados' }
+];
+
+const STOP_CONSOLAS = { album: 1, year: 1, letter: 1, page: 1 };
+
+// El menú real de /console-list: cada consola con su slug y nombre, verificado por construcción.
+function parseConsolas(html) {
+  const anclas = html.match(/<a[^>]*href="\/game-soundtracks\/[a-z0-9-]+"[^>]*>[\s\S]*?<\/a>/g) || [];
+  const vistos = {};
+  const lista = [];
+  for (let i = 0; i < anclas.length; i++) {
+    const m = anclas[i].match(/href="\/game-soundtracks\/([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/);
+    if (!m) continue;
+    const slug = m[1];
+    const nombre = limpiar(m[2]);
+    if (!nombre || STOP_CONSOLAS[slug] || vistos[slug]) continue;
+    vistos[slug] = true;
+    lista.push({ slug: slug, nombre: nombre });
+  }
+  return lista;
+}
+
+function plataformasGuardadas() {
+  try {
+    const crudo = kino.storage.get('so:' + VERSION + ':consolas');
+    if (!crudo) return null;
+    const dato = JSON.parse(crudo);
+    if (!dato || !Array.isArray(dato.lista) || !dato.lista.length) return null;
+    return dato;
+  } catch (e) { return null; }
+}
+
+function listaPlataformas() {
+  const guardadas = plataformasGuardadas();
+  return guardadas && guardadas.lista ? guardadas.lista : PLATAFORMAS_POPULARES;
+}
+
+function tituloAmable(ref) {
+  const m = /^([a-z]+):(.+)$/.exec(String(ref || ''));
+  if (!m) return 'Explorar';
+  const x = m[2];
+  if (m[1] === 'anio') return 'Año ' + x;
+  if (m[1] === 'letra') return 'Letra ' + x.toUpperCase();
+  if (m[1] === 'tipo') {
+    for (let i = 0; i < TIPOS_EXPLORAR.length; i++) if (TIPOS_EXPLORAR[i].slug === x) return TIPOS_EXPLORAR[i].nombre;
+  }
+  if (m[1] === 'plat') {
+    const lista = listaPlataformas();
+    for (let i = 0; i < lista.length; i++) if (lista[i].slug === x) return lista[i].nombre;
+  }
+  return x;
+}
+
+function botonRef(nombre, ref, es) {
+  return {
+    type: 'TextButton',
+    key: 'b-' + ref,
+    labelText: nombre,
+    labelTextEn: nombre,
+    onPressed: { event: 'explorar', arg: JSON.stringify({ ref: ref, titulo: nombre }) }
+  };
+}
+
+function filaDeBotones(nodos) {
+  return { type: 'Row', wrap: true, gap: 8, children: nodos };
+}
+
+function seccion(titulo, tituloEn, hijos) {
+  return { type: 'Column', gap: 8, children: [
+    { type: 'Text', text: titulo, textEn: tituloEn, style: 'h3' },
+    filaDeBotones(hijos)
+  ] };
+}
+
+export async function screen(ctx) {
+  const es = String(ctx.lang || '').toLowerCase().slice(0, 2) === 'es';
+  const ruta = ctx.route && ctx.route.name ? ctx.route.name : 'main';
+  const estado = ctx.state || {};
+
+  const barra = { type: 'AppBar', mergeWithKinoBar: true, dense: true, title: 'Explorar', titleEn: 'Explore' };
+  barra.leading = ruta === 'main'
+    ? { type: 'IconButton', icon: 'close', labelText: es ? 'Cerrar' : 'Close', labelTextEn: 'Close', onPressed: { close: true } }
+    : { type: 'IconButton', icon: 'arrow_back', labelText: es ? 'Atrás' : 'Back', labelTextEn: 'Back', onPressed: { event: 'back' } };
+
+  let cuerpo;
+  if (ruta === 'resultados') {
+    const res = estado.resultados;
+    if (res && Array.isArray(res.items) && res.items.length) {
+      cuerpo = { type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
+        { type: 'Text', text: res.titulo || (es ? 'Resultados' : 'Results'), textEn: res.titulo || 'Results', style: 'h3' },
+        { type: 'titleGrid', items: res.items, columns: 3,
+          onEndReached: res.next ? 'mas' : undefined,
+          loadingMore: false, done: !res.next }
+      ] };
+    } else {
+      cuerpo = { type: 'emptyState',
+        title: es ? 'Nada por aquí' : 'Nothing here',
+        textEn: 'No results were found for this search.',
+        text: es ? 'No hubo resultados para esta búsqueda.' : 'No results were found for this search.',
+        icon: 'search' };
+    }
+  } else if (ruta === 'plataformas') {
+    const lista = listaPlataformas();
+    cuerpo = { type: 'SingleChildScrollView', child: { type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
+      { type: 'Text', text: 'Plataformas', textEn: 'Platforms', style: 'h3' },
+      filaDeBotones(lista.map(function (p) { return botonRef(p.nombre, 'plat:' + p.slug, es); }))
+    ] } };
+  } else if (ruta === 'anios') {
+    const actual = new Date().getFullYear();
+    const anos = [];
+    for (let a = actual; a >= 1990; a--) anos.push(a);
+    cuerpo = { type: 'SingleChildScrollView', child: { type: 'Column', gap: 12, padding: { compact: 12, expanded: 24 }, children: [
+      { type: 'Text', text: 'Años', textEn: 'Years', style: 'h3' },
+      filaDeBotones(anos.map(function (a) { return botonRef(String(a), 'anio:' + a, es); }))
+    ] } };
+  } else {
+    // main: búsqueda + tipos + plataformas + años
+    cuerpo = { type: 'SingleChildScrollView', child: { type: 'Column', gap: 16, padding: { compact: 12, expanded: 24 }, children: [
+      { type: 'TextField', key: 'q',
+        labelText: es ? 'Buscar álbumes o canciones' : 'Search albums or songs',
+        labelTextEn: 'Search albums or songs',
+        onSubmitted: 'buscar' },
+      seccion('Tipos', 'Types', TIPOS_EXPLORAR.map(function (t) { return botonRef(t.nombre, 'tipo:' + t.slug, es); })),
+      seccion('Plataformas', 'Platforms', listaPlataformas().slice(0, 11).map(function (p) {
+        return botonRef(p.nombre, 'plat:' + p.slug, es);
+      }).concat([{ type: 'TextButton', key: 'b-todas-plataformas', labelText: es ? 'Todas las plataformas' : 'All platforms', labelTextEn: 'All platforms', onPressed: 'verPlataformas' }])),
+      seccion('Años', 'Years', [2026, 2025, 2024, 2023, 2022, 2021].map(function (a) {
+        return botonRef(String(a), 'anio:' + a, es);
+      }).concat([{ type: 'TextButton', key: 'b-mas-anios', labelText: es ? 'Todos los años' : 'All years', labelTextEn: 'All years', onPressed: 'verAnios' }]))
+    ] } };
+  }
+
+  return { type: 'Scaffold', appBar: barra, body: cuerpo };
+}
+
+export async function screenEvent(ev) {
+  const es = String(ev.lang || '').toLowerCase().slice(0, 2) === 'es';
+  const nombre = ev.name;
+
+  if (nombre === 'back') return { route: { pop: true } };
+
+  if (nombre === 'open') {
+    // Plataformas del menú real del sitio, una vez cada 7 días (populares como respaldo).
+    const guardadas = plataformasGuardadas();
+    const viejas = !guardadas || (Date.now() - guardadas.t) > 7 * 24 * 60 * 60 * 1000;
+    if (viejas) {
+      try {
+        const lista = parseConsolas(await traer('/console-list'));
+        if (lista.length) {
+          try { kino.storage.set('so:' + VERSION + ':consolas', JSON.stringify({ t: Date.now(), lista: lista })); } catch (e2) { /* sin sitio */ }
+        }
+      } catch (e) { /* sin red ahora: quedan las populares */ }
+    }
+    return null;
+  }
+
+  if (nombre === 'buscar') {
+    const q = String(ev.value !== undefined && ev.value !== null ? ev.value : ((ev.state && ev.state.inputs && ev.state.inputs.q) || '')).trim();
+    if (q.length < 2) return { toast: es ? 'Escribe al menos 2 letras' : 'Type at least 2 letters' };
+    const items = await search(q);
+    return {
+      state: { inputs: { q: '' }, resultados: { ref: null, titulo: '«' + q + '»', items: items, next: null } },
+      route: { push: 'resultados' }
+    };
+  }
+
+  if (nombre === 'explorar') {
+    let ref = String(ev.arg || '');
+    let titulo = '';
+    try { const d = JSON.parse(ref); if (d && d.ref) { ref = String(d.ref); titulo = String(d.titulo || ''); } } catch (e) { /* arg plano */ }
+    if (!ref) return null;
+    if (!titulo) titulo = tituloAmable(ref);
+    const r = await browse(ref, '1');
+    return {
+      state: { resultados: { ref: ref, titulo: titulo, items: r.items, next: r.next || null } },
+      route: { push: 'resultados' }
+    };
+  }
+
+  if (nombre === 'mas') {
+    const res = ev.state && ev.state.resultados;
+    if (!res || !res.ref || !res.next) return null;
+    const r = await browse(res.ref, res.next);
+    const vistos = {};
+    const items = [];
+    for (let i = 0; i < (res.items || []).length; i++) { vistos[res.items[i].id] = true; items.push(res.items[i]); }
+    for (let i = 0; i < (r.items || []).length; i++) {
+      if (!vistos[r.items[i].id]) { vistos[r.items[i].id] = true; items.push(r.items[i]); }
+    }
+    return { state: { resultados: { ref: res.ref, titulo: res.titulo, items: items, next: r.next || null } } };
+  }
+
+  if (nombre === 'verPlataformas') return { route: { push: 'plataformas' } };
+  if (nombre === 'verAnios') return { route: { push: 'anios' } };
+
+  return null;
+}
+
 /* ---------- Ajustes ---------- */
 
 export async function settingsStatus() {
@@ -569,6 +821,13 @@ export async function action(key) {
       + ' «' + muestra + '»');
   } catch (e) {
     lineas.push('script: FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
+  }
+  // La ruta de letras aún NO está verificada: se sondea antes de usarla en Explorar.
+  try {
+    const rl = await kino.fetch(BASE + '/game-soundtracks/letter/A');
+    lineas.push('letraA: ' + rl.status);
+  } catch (e) {
+    lineas.push('letraA: FALLO');
   }
   return { message: lineas.join(' | ') };
 }
