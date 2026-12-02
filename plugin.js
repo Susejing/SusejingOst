@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.2.1 «Explorar»
+   SusejingOst — 0.2.2 «Portadas nítidas»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -90,6 +90,12 @@ function normalizaImagen(u) {
   if (u.indexOf('http://') === 0) return 'https://' + u.slice(7);
   if (u.indexOf('/') === 0) return BASE + u;
   return u.indexOf('http') === 0 ? u : '';
+}
+
+// El sitio guarda cada portada en dos tamaños: /thumbs_small/ (lista) y
+// /thumbs/ (mediana). Pedimos la mediana para que no se vea borrosa.
+function aPortadaMediana(u) {
+  return String(u || '').replace('/thumbs_small/', '/thumbs/');
 }
 
 function sinMuro(html) {
@@ -177,6 +183,7 @@ function parseListado(html) {
       if (normalizadas[g].indexOf('thumbs_small') >= 0) { poster = normalizadas[g]; break; }
     }
     if (!poster && normalizadas.length) poster = normalizadas[0];
+    if (poster) poster = aPortadaMediana(poster);
 
     // Ficha corta: plataforma (ancla a /game-soundtracks/<x> que NO sea /album/), tipo y año.
     const texto = limpiar(fila);
@@ -354,16 +361,27 @@ function parseAlbum(html, slug) {
     }
   }
 
-  // Portada grande (tamaño /thumbs/), normalizada; cae a la pequeña si no hay.
+  // Portada en TAMAÑO COMPLETO: el raspador de referencia (obskyr/khinsider) la
+  // saca del HREF del ancla que envuelve la imagen (el src es solo miniatura).
   let cover;
-  const cands = html.match(/src="([^"]*\/thumbs(?:_small)?\/[^"]+)"/g) || [];
-  for (let g = 0; g < cands.length; g++) {
-    const sm = cands[g].match(/src="([^"]+)"/);
-    const u = sm ? normalizaImagen(sm[1]) : '';
-    if (!u) continue;
-    if (u.indexOf('/thumbs/') >= 0) { cover = u; break; }
-    if (!cover) cover = u;
+  const anclas = html.match(/<a[^>]*href="([^"]+)"[^>]*>\s*<img[^>]*\ssrc="[^"]+"/g) || [];
+  for (let g = 0; g < anclas.length; g++) {
+    const am = anclas[g].match(/href="([^"]+)"/);
+    const u = am ? normalizaImagen(am[1]) : '';
+    if (u && /\.jpe?g(\?|$)/i.test(u) && u.indexOf('/soundtracks/') >= 0) { cover = u; break; }
   }
+  // Respaldo: la mediana /thumbs/ de la página; cae a la pequeña si no hay.
+  if (!cover) {
+    const cands = html.match(/src="([^"]*\/thumbs(?:_small)?\/[^"]+)"/g) || [];
+    for (let g = 0; g < cands.length; g++) {
+      const sm = cands[g].match(/src="([^"]+)"/);
+      const u = sm ? normalizaImagen(sm[1]) : '';
+      if (!u) continue;
+      if (u.indexOf('/thumbs/') >= 0) { cover = u; break; }
+      if (!cover) cover = u;
+    }
+  }
+  if (cover) cover = aPortadaMediana(cover);
 
   return { titulo: titulo, cover: cover, pistas: pistas };
 }
@@ -784,6 +802,26 @@ export async function action(key) {
     } catch (e) { /* cuenta nada */ }
   }
   lineas.push('listas: ' + ok + '/' + LISTAS.length);
+  // La portada mediana (/thumbs/): ¿existe y qué entrega el CDN?
+  try {
+    const lista = parseListado(await traer(LISTAS[0].ruta));
+    const conFoto = lista.filter(function (x) { return x.poster; });
+    if (conFoto.length) {
+      const r = await kino.fetch(conFoto[0].poster);
+      let ct = '';
+      try {
+        const h = r.headers;
+        ct = h ? (typeof h.get === 'function' ? (h.get('content-type') || '') : (h['content-type'] || '')) : '';
+      } catch (e2) { ct = ''; }
+      let peso = 0;
+      try { peso = String(await r.text()).length; } catch (e3) { peso = 0; }
+      lineas.push('portada: ' + r.status + ' ' + (ct || 'sin-tipo') + ' ' + Math.round(peso / 1024) + 'KB');
+    } else {
+      lineas.push('portada: ninguna fila trajo imagen');
+    }
+  } catch (e) {
+    lineas.push('portada: FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
+  }
   try {
     const album = await conCache('sonda-album', async function () {
       return parseAlbum(await traer('/game-soundtracks/album/clannad-video-game-original-soundtrack'), 'x');
