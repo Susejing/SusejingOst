@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.3.2 «La confesión del menú»
+   SusejingOst — 0.3.3 «Las URLs verdaderas»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.3.2';
+const VERSION = '0.3.3';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -437,11 +437,11 @@ function rutaDeLista(id) {
   let m = /^plat:([a-z0-9-]{1,60})$/.exec(id);
   if (m) return '/game-soundtracks/' + m[1];
   m = /^tipo:([a-z0-9-]{1,60})$/.exec(id);
-  if (m) return '/' + m[1];
+  if (m) return '/game-soundtracks/' + m[1]; // 0.3.3: verificado (tipoGS 200 en el teléfono; '/ost' pelado da 404)
   m = /^anio:(\d{4})$/.exec(id);
   if (m) return '/game-soundtracks/year/' + m[1];
   m = /^letra:([a-z]{1})$/.exec(id);
-  if (m) return '/game-soundtracks/letter/' + m[1].toUpperCase();
+  if (m) return '/game-soundtracks/browse/' + m[1].toUpperCase(); // 0.3.3: la verdad indexada ('/letter/A' da 404)
   return null;
 }
 
@@ -1029,44 +1029,25 @@ export async function action(key) {
   } catch (e) {
     lineas.push('script: FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
   }
-  // La ruta de letras aún NO está verificada: se sondea antes de usarla en Explorar.
+  // 0.3.3: las URLs ya están verdadas (browse/ para letras, /game-soundtracks/ para tipos).
+  // El sondeo ahora verifica que las páginas NUEVAS se PARSEEN, no solo que respondan.
   try {
-    const rl = await kino.fetch(BASE + '/game-soundtracks/letter/A');
-    lineas.push('letraA: ' + rl.status);
+    const la = parseListado(await traer('/game-soundtracks/browse/A'));
+    lineas.push('letraA: ' + la.length + ' álbumes');
   } catch (e) {
-    lineas.push('letraA: FALLO');
+    lineas.push('letraA: FALLO ' + String(e && e.message ? e.message : '?').slice(0, 30));
   }
   try {
-    const rl2 = await kino.fetch(BASE + '/game-soundtracks/letter/a');
-    lineas.push('letraAmin: ' + rl2.status);
+    const to = parseListado(await traer('/game-soundtracks/ost'));
+    lineas.push('tipoOst: ' + to.length + ' álbumes');
   } catch (e) {
-    lineas.push('letraAmin: FALLO');
+    lineas.push('tipoOst: FALLO ' + String(e && e.message ? e.message : '?').slice(0, 30));
   }
-  // ¿Cuál es la URL correcta de los TIPOS? Tres candidatas, el teléfono juez.
-  try { const t1 = await kino.fetch(BASE + '/ost'); lineas.push('tipoOst: ' + t1.status); } catch (e) { lineas.push('tipoOst: FALLO'); }
-  try { const t2 = await kino.fetch(BASE + '/game-soundtracks/ost'); lineas.push('tipoGS: ' + t2.status); } catch (e) { lineas.push('tipoGS: FALLO'); }
-  try { const t3 = await kino.fetch(BASE + '/game-soundtracks?type=ost'); lineas.push('tipoQ: ' + t3.status); } catch (e) { lineas.push('tipoQ: FALLO'); }
-  // La joya: el MENÚ del propio sitio confiesa las URLs verdaderas de sus tipos.
   try {
-    const homeHtml = await conCache('sonda-menu', async function () { return traer('/'); });
-    const anclas = homeHtml.match(/<a[^>]*href="([^"]+)"[^>]*>([^<]{1,60})<\/a>/g) || [];
-    const rutas = [];
-    const vistas = {};
-    for (let i = 0; i < anclas.length && rutas.length < 3; i++) {
-      const m = anclas[i].match(/href="([^"]+)"[^>]*>([^<]{1,60})<\/a>/);
-      if (!m) continue;
-      const texto = m[2];
-      const href = m[1];
-      if (!/^\/[^/]/.test(href)) continue;
-      if (href.indexOf('/album/') >= 0) continue; // los álbumes no: solo el menú de secciones
-      if (!/gamerip|single|arrangement|remix|compilation|inspired|soundtrack/i.test(texto)) continue;
-      if (vistas[href]) continue;
-      vistas[href] = true;
-      rutas.push(href.slice(0, 40));
-    }
-    lineas.push('menu: ' + (rutas.length ? rutas.join(' | ') : 'sin anclas de tipos'));
+    const tg = parseListado(await traer('/game-soundtracks/gamerips'));
+    lineas.push('tipoGamerips: ' + tg.length + ' álbumes');
   } catch (e) {
-    lineas.push('menu: FALLO ' + String(e && e.message ? e.message : '?').slice(0, 30));
+    lineas.push('tipoGamerips: FALLO ' + String(e && e.message ? e.message : '?').slice(0, 30));
   }
   return { message: lineas.join(' | ') };
 }
