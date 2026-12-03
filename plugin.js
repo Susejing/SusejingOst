@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.6.0 «La cola visible»
+   SusejingOst — 0.7.0 «La calidad»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -495,21 +495,39 @@ function esCdn(url) {
 
 // Pide la PÁGINA de una canción y saca de su reproductor la URL directa del CDN
 // (el «resolver por página» de khinsider-subsonic-relay). Null si no entrega.
-async function urlDirectaDePagina(urlPagina) {
+// 0.7.0: la página de la canción CONFIESA también la pista en FLAC
+// (ancla https://...flac en el mismo CDN, patrón del raspador khinsider-downloader).
+function flacDePagina(html) {
+  const urls = String(html || '').match(/https:\/\/[^"'\s<>\\]+\.flac/g) || [];
+  for (let i = 0; i < urls.length; i++) {
+    if (esCdn(urls[i])) return urls[i];
+  }
+  return null;
+}
+
+async function rutasDePagina(urlPagina) {
   const html = await traer(urlPagina);
   const urls = extraerCdn(html);
-  if (!urls || !urls.length) return null;
+  const flac = flacDePagina(html);
+  if (!urls || !urls.length) return { directa: null, flac: flac };
   const plano = function (u) {
     try { return dobleDecode(String(u).split('/').pop().replace(/\.mp3.*$/i, '')).toLowerCase(); }
     catch (e) { return ''; }
   };
   const clave = plano(urlPagina);
+  let directa = null;
   if (clave) {
     for (let i = 0; i < urls.length; i++) {
-      if (plano(urls[i]) === clave) return urls[i];
+      if (plano(urls[i]) === clave) { directa = urls[i]; break; }
     }
   }
-  return urls[0];
+  if (!directa) directa = urls[0];
+  return { directa: directa, flac: flac };
+}
+
+async function urlDirectaDePagina(urlPagina) {
+  const rs = await rutasDePagina(urlPagina);
+  return rs.directa;
 }
 
 export async function resolve(ref) {
@@ -520,14 +538,28 @@ export async function resolve(ref) {
   // El enlace del listado puede ser una PÁGINA (el sondeo del teléfono lo probó:
   // 200 text/html): pedirle a su reproductor la URL directa del CDN.
   let destino = url;
+  let flac = null;
   if (!esCdn(url)) {
-    destino = await conCache('cancion:' + url, async function () {
-      const directa = await urlDirectaDePagina(url);
-      if (!directa) {
+    const rutas = await conCache('cancion:' + url, async function () {
+      const rs = await rutasDePagina(url);
+      if (!rs || !rs.directa) {
         throw kino.error('unavailable', 'KHInsider no entregó el archivo de esta pista: toca Reintentar en un rato.');
       }
-      return directa;
+      return rs;
     });
+    destino = rutas.directa;
+    flac = rutas.flac || null;
+  }
+  // Calidad (ajuste «Calidad de audio»): FLAC si lo pediste y el álbum lo tiene.
+  let quiereFlac = false;
+  try { quiereFlac = kino.config && kino.config.get && kino.config.get('calidad') === 'flac'; } catch (e) { quiereFlac = false; }
+  if (quiereFlac && flac) {
+    return {
+      url: flac,
+      mime: 'audio/flac',
+      label: 'KHInsider FLAC',
+      headers: { Referer: BASE + '/' }
+    };
   }
   return {
     url: destino,
