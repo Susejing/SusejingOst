@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.3.1 «Enlaces honestos»
+   SusejingOst — 0.3.2 «La confesión del menú»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.3.1';
+const VERSION = '0.3.2';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -845,7 +845,7 @@ export async function screenEvent(ev) {
     if (q.length < 2) return { toast: es ? 'Escribe al menos 2 letras' : 'Type at least 2 letters' };
     let items = [];
     try { items = await search(q); } catch (e) {
-      return { toast: es ? 'La búsqueda no respondió. Corre «Sondear KHInsider» en los ajustes y mándame el resultado.' : 'Search did not respond. Run the sonde in settings.' };
+      return { toast: es ? 'La búsqueda no respondió: ' + (e && e.message ? e.message : '?') : 'Search did not respond: ' + (e && e.message ? e.message : '?') };
     }
     return {
       state: { inputs: { q: '' }, resultados: { ref: null, titulo: '«' + q + '»', items: items, next: null } },
@@ -863,8 +863,8 @@ export async function screenEvent(ev) {
     try {
       r = await browse(ref, '1');
     } catch (e) {
-      // Enlace que el sitio no conoce (letra/tipo sin página): aviso honesto en vez de tumba la pantalla.
-      return { toast: es ? 'Esa sección no respondió (el enlace puede no existir en el sitio). Corre «Sondear KHInsider» y mándame el resultado.' : 'That section did not respond. Run the sonde in settings.' };
+      // Enlace que el sitio no conoce: aviso honesto CON el código exacto (ej. «KHInsider respondió 404»).
+      return { toast: es ? 'Esa sección no respondió: ' + (e && e.message ? e.message : '?') + '. Corre «Sondear KHInsider».' : 'That section did not respond: ' + (e && e.message ? e.message : '?') + '. Run the sonde in settings.' };
     }
     return {
       state: { resultados: { ref: ref, titulo: titulo, items: r.items, next: r.next || null } },
@@ -878,7 +878,7 @@ export async function screenEvent(ev) {
     if (q.length < 2) return { toast: es ? 'Escribe al menos 2 letras' : 'Type at least 2 letters' };
     let items = [];
     try { items = await search(q); } catch (e) {
-      return { toast: es ? 'La búsqueda no respondió. Corre «Sondear KHInsider» en los ajustes.' : 'Search did not respond. Run the sonde in settings.' };
+      return { toast: es ? 'La búsqueda no respondió: ' + (e && e.message ? e.message : '?') : 'Search did not respond: ' + (e && e.message ? e.message : '?') };
     }
     if (!items.length) return { toast: es ? 'No encontré ese álbum' : 'Album not found', toastEn: 'Album not found' };
     const primero = items[0];
@@ -954,10 +954,8 @@ async function olerMp3(url, etiqueta) {
       const h = r.headers;
       ct = h ? (typeof h.get === 'function' ? (h.get('content-type') || '') : (h['content-type'] || '')) : '';
     } catch (e2) { ct = ''; }
-    let cabeza = '';
-    try { cabeza = String(await r.text()).slice(0, 40); } catch (e3) { cabeza = '?'; }
-    const limpio = cabeza.replace(/\s+/g, ' ').replace(/[^ -~]/g, '.').slice(0, 22);
-    return etiqueta + ': ' + r.status + ' ' + (ct || 'sin-tipo') + ' «' + limpio + '»';
+    // 0.3.2: sin muestra de bytes — el sondeo debe caber completo en pantalla.
+    return etiqueta + ': ' + r.status + ' ' + (ct || 'sin-tipo');
   } catch (e) {
     return etiqueta + ': FALLO ' + String(e && e.message ? e.message : '?').slice(0, 40);
   }
@@ -1025,11 +1023,9 @@ export async function action(key) {
       return traer('/game-soundtracks/album/clannad-video-game-original-soundtrack');
     });
     const iTracks = crudo.search(/\btracks\b/);
-    const muestra = iTracks >= 0 ? String(crudo).slice(iTracks, iTracks + 60).replace(/\s+/g, ' ') : '(sin tracks)';
     lineas.push('script: tracks=' + (iTracks >= 0 ? 'sí' : 'no')
       + ' packer=' + (crudo.indexOf('p,a,c,k,e') >= 0 ? 'sí' : 'no')
-      + ' mediaPath=' + (/\bmediaPath\b/.test(crudo) ? 'sí' : 'no')
-      + ' «' + muestra + '»');
+      + ' mediaPath=' + (/\bmediaPath\b/.test(crudo) ? 'sí' : 'no'));
   } catch (e) {
     lineas.push('script: FALLO ' + (e && e.message ? e.message.slice(0, 40) : '?'));
   }
@@ -1040,10 +1036,38 @@ export async function action(key) {
   } catch (e) {
     lineas.push('letraA: FALLO');
   }
+  try {
+    const rl2 = await kino.fetch(BASE + '/game-soundtracks/letter/a');
+    lineas.push('letraAmin: ' + rl2.status);
+  } catch (e) {
+    lineas.push('letraAmin: FALLO');
+  }
   // ¿Cuál es la URL correcta de los TIPOS? Tres candidatas, el teléfono juez.
   try { const t1 = await kino.fetch(BASE + '/ost'); lineas.push('tipoOst: ' + t1.status); } catch (e) { lineas.push('tipoOst: FALLO'); }
   try { const t2 = await kino.fetch(BASE + '/game-soundtracks/ost'); lineas.push('tipoGS: ' + t2.status); } catch (e) { lineas.push('tipoGS: FALLO'); }
   try { const t3 = await kino.fetch(BASE + '/game-soundtracks?type=ost'); lineas.push('tipoQ: ' + t3.status); } catch (e) { lineas.push('tipoQ: FALLO'); }
+  // La joya: el MENÚ del propio sitio confiesa las URLs verdaderas de sus tipos.
+  try {
+    const homeHtml = await conCache('sonda-menu', async function () { return traer('/'); });
+    const anclas = homeHtml.match(/<a[^>]*href="([^"]+)"[^>]*>([^<]{1,60})<\/a>/g) || [];
+    const rutas = [];
+    const vistas = {};
+    for (let i = 0; i < anclas.length && rutas.length < 3; i++) {
+      const m = anclas[i].match(/href="([^"]+)"[^>]*>([^<]{1,60})<\/a>/);
+      if (!m) continue;
+      const texto = m[2];
+      const href = m[1];
+      if (!/^\/[^/]/.test(href)) continue;
+      if (href.indexOf('/album/') >= 0) continue; // los álbumes no: solo el menú de secciones
+      if (!/gamerip|single|arrangement|remix|compilation|inspired|soundtrack/i.test(texto)) continue;
+      if (vistas[href]) continue;
+      vistas[href] = true;
+      rutas.push(href.slice(0, 40));
+    }
+    lineas.push('menu: ' + (rutas.length ? rutas.join(' | ') : 'sin anclas de tipos'));
+  } catch (e) {
+    lineas.push('menu: FALLO ' + String(e && e.message ? e.message : '?').slice(0, 30));
+  }
   return { message: lineas.join(' | ') };
 }
 
