@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.9.0 «La vitrina»
+   SusejingOst — 1.0.0 «La cara nueva»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.9.0';
+const VERSION = '1.0.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -813,62 +813,100 @@ export async function screen(ctx) {
         icon: 'schedule' };
     }
   } else {
-    // main: búsqueda + favoritos/biblioteca + NOVEDADES + recientes + tipos + plataformas + años + letras
-    // 0.9.0 «La vitrina»: portadas grandes estilo YouTube Music. Novedades trae
-    // la primera página de /top-100-newly-added (la MISMA memoria del Inicio:
-    // conCache, barato tras la primera visita); si no responde, la sección se
-    // omite sin tumbar la pantalla. Recientes pasa de filas de texto a
-    // titleGrid con portadas (los items ya están en la biblioteca, abrirlos
-    // nativamente no pierde nada).
-    let vitrina = null;
-    try {
-      const nv = await browse('nuevo', '1');
-      if (nv && nv.items && nv.items.length) {
-        vitrina = { type: 'Column', gap: 8, children: [
-          { type: 'Text', text: es ? 'Novedades' : 'New releases', textEn: 'New releases', style: 'h3' },
-          { type: 'titleGrid', items: nv.items.slice(0, 12), columns: 3 }
-        ] };
+    // main: DOS PESTAÑAS estilo YouTube Music (1.0.0 «La cara nueva»).
+    // «Para ti»: heroCard (álbum destacado con botón Reproducir) + carruseles
+    // titleRail (Novedades / Top 40 / Recientes) con «Ver más» nativo por ref.
+    // «Explorar»: búsqueda, favoritos/biblioteca, tipos, plataformas, años y letras.
+    // La pestaña vive en state.tab (el TabBar NO es un campo: docs #tab-bar);
+    // Novedades y Top 40 comparten la MISMA memoria conCache del Inicio.
+    const tab = String(estado.tab) === 'explorar' ? 'explorar' : 'ti';
+    const pestanas = { type: 'TabBar', key: 'pestanas', value: tab, onChanged: 'cambiarTab', tabs: [
+      { value: 'ti', label: es ? 'Para ti' : 'For you', labelEn: 'For you' },
+      { value: 'explorar', label: es ? 'Explorar' : 'Explore', labelEn: 'Explore' }
+    ] };
+    let cuerpoTab;
+    if (tab === 'ti') {
+      let nv = null;
+      let top = null;
+      try { nv = await browse('nuevo', '1'); } catch (e) { nv = null; }
+      try { top = await browse('top40', '1'); } catch (e) { top = null; }
+      const hijos = [];
+      const destacado = ((nv && nv.items) || []).find(function (x) { return x && x.poster; });
+      if (destacado) {
+        hijos.push({ type: 'heroCard', key: 'heroe',
+          title: String(destacado.title || '').slice(0, 80),
+          text: String(destacado.artist || ''), textEn: String(destacado.artist || ''),
+          image: destacado.poster,
+          buttons: [
+            { type: 'ElevatedButton', labelText: es ? 'Reproducir' : 'Play', labelTextEn: 'Play',
+              onPressed: irAlAlbum(String(destacado.id), String(destacado.title || '')) },
+            { type: 'TextButton', labelText: es ? 'Ver novedades' : 'See new', labelTextEn: 'See new',
+              onPressed: { event: 'explorar', arg: JSON.stringify({ ref: 'l:nuevo', titulo: es ? 'Novedades' : 'New releases' }) } }
+          ] });
       }
-    } catch (e) { /* sin red ahora: la vitrina se omite, honesto */ }
-    const f = leerFavs();
-    const rec = leerRecientes().slice(0, 6);
-    const letras = [];
-    for (let c = 0; c < 26; c++) {
-      const L = String.fromCharCode(65 + c);
-      letras.push(botonRef(L, 'letra:' + L.toLowerCase(), es));
+      if (nv && nv.items && nv.items.length) {
+        hijos.push({ type: 'titleRail', title: es ? 'Novedades' : 'New releases', titleEn: 'New releases',
+          items: nv.items.slice(0, 12), ref: 'l:nuevo' });
+      }
+      if (top && top.items && top.items.length) {
+        hijos.push({ type: 'titleRail', title: 'Top 40',
+          items: top.items.slice(0, 12), ref: 'l:top40' });
+      }
+      const rec = leerRecientes().slice(0, 12);
+      if (rec.length) {
+        hijos.push({ type: 'titleRail', title: es ? 'Recientes' : 'Recent', titleEn: 'Recent',
+          items: rec.map(function (x) {
+            const it = { id: x.slug, ref: 'a:' + x.slug, title: x.titulo, kind: 'music' };
+            if (x.poster) it.poster = x.poster;
+            return it;
+          }) });
+      }
+      if (!hijos.length) {
+        hijos.push({ type: 'emptyState',
+          title: es ? 'KHInsider no respondió' : 'KHInsider did not respond',
+          text: es ? 'Revisa la conexión y abre Explorar de nuevo.' : 'Check the connection and open Explore again.',
+          icon: 'wifi' });
+      }
+      cuerpoTab = { type: 'SingleChildScrollView', key: 'cuerpoTi', children: hijos };
+    } else {
+      const f = leerFavs();
+      const letras = [];
+      for (let c = 0; c < 26; c++) {
+        const L = String.fromCharCode(65 + c);
+        letras.push(botonRef(L, 'letra:' + L.toLowerCase(), es));
+      }
+      cuerpoTab = { type: 'SingleChildScrollView', key: 'cuerpoExplorar', children: [
+        { type: 'TextField', key: 'q',
+          labelText: es ? 'Buscar álbumes o canciones' : 'Search albums or songs',
+          labelTextEn: 'Search albums or songs',
+          onSubmitted: 'buscar' },
+        filaDeBotones([
+          { type: 'TextButton', key: 'b-favoritos', icon: 'heart',
+            labelText: es ? ('Favoritos' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')) : ('Favorites' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')),
+            labelTextEn: 'Favorites', onPressed: 'irFavoritos' },
+          { type: 'TextButton', key: 'b-biblioteca', icon: 'schedule',
+            labelText: es ? 'Biblioteca' : 'Library', labelTextEn: 'Library', onPressed: 'irBiblioteca' }
+        ]),
+        seccion('Tipos', 'Types', TIPOS_EXPLORAR.map(function (t) { return botonRef(t.nombre, 'tipo:' + t.slug, es); })),
+        seccion('Plataformas', 'Platforms', listaPlataformas().slice(0, 11).map(function (p) {
+          return botonRef(p.nombre, 'plat:' + p.slug, es);
+        }).concat([{ type: 'TextButton', key: 'b-todas-plataformas', labelText: es ? 'Todas las plataformas' : 'All platforms', labelTextEn: 'All platforms', onPressed: 'verPlataformas' }])),
+        seccion('Años', 'Years', [2026, 2025, 2024, 2023, 2022, 2021].map(function (a) {
+          return botonRef(String(a), 'anio:' + a, es);
+        }).concat([{ type: 'TextButton', key: 'b-mas-anios', labelText: es ? 'Todos los años' : 'All years', labelTextEn: 'All years', onPressed: 'verAnios' }])),
+        seccion('Letras', 'Letters', letras)
+      ] };
     }
-    cuerpo = { type: 'SingleChildScrollView', children: [{ type: 'Column', gap: 16, padding: { compact: 12, expanded: 24 }, children: [
-      { type: 'TextField', key: 'q',
-        labelText: es ? 'Buscar álbumes o canciones' : 'Search albums or songs',
-        labelTextEn: 'Search albums or songs',
-        onSubmitted: 'buscar' },
-      filaDeBotones([
-        { type: 'TextButton', key: 'b-favoritos', icon: 'heart',
-          labelText: es ? ('Favoritos' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')) : ('Favorites' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')),
-          labelTextEn: 'Favorites', onPressed: 'irFavoritos' },
-        { type: 'TextButton', key: 'b-biblioteca', icon: 'schedule',
-          labelText: es ? 'Biblioteca' : 'Library', labelTextEn: 'Library', onPressed: 'irBiblioteca' }
-      ])
-    ].concat(vitrina ? [vitrina] : []).concat(rec.length ? [{ type: 'Column', gap: 8, children: [
-      { type: 'Text', text: es ? 'Recientes' : 'Recent', textEn: 'Recent', style: 'h3' },
-      { type: 'titleGrid', items: rec.map(function (x) {
-          const it = { id: x.slug, ref: 'a:' + x.slug, title: x.titulo, kind: 'music' };
-          if (x.poster) it.poster = x.poster;
-          return it;
-        }), columns: 3 }
-    ] }] : []).concat([
-      seccion('Tipos', 'Types', TIPOS_EXPLORAR.map(function (t) { return botonRef(t.nombre, 'tipo:' + t.slug, es); })),
-      seccion('Plataformas', 'Platforms', listaPlataformas().slice(0, 11).map(function (p) {
-        return botonRef(p.nombre, 'plat:' + p.slug, es);
-      }).concat([{ type: 'TextButton', key: 'b-todas-plataformas', labelText: es ? 'Todas las plataformas' : 'All platforms', labelTextEn: 'All platforms', onPressed: 'verPlataformas' }])),
-      seccion('Años', 'Years', [2026, 2025, 2024, 2023, 2022, 2021].map(function (a) {
-        return botonRef(String(a), 'anio:' + a, es);
-      }).concat([{ type: 'TextButton', key: 'b-mas-anios', labelText: es ? 'Todos los años' : 'All years', labelTextEn: 'All years', onPressed: 'verAnios' }])),
-      seccion('Letras', 'Letters', letras)
-    ]) } ] };
+    cuerpo = { type: 'Column', children: [pestanas, cuerpoTab] };
   }
 
-  return { type: 'Scaffold', appBar: barra, body: cuerpo };
+  const pantalla = { type: 'Scaffold', appBar: barra, body: cuerpo };
+  // El botón flotante «Buscar música» (solo en la pantalla principal).
+  if (ruta === 'main') {
+    pantalla.floatingActionButton = { type: 'FloatingActionButton', icon: 'search',
+      labelText: es ? 'Buscar música' : 'Search music', onPressed: 'irBuscar' };
+  }
+  return pantalla;
 }
 
 export async function screenEvent(ev) {
@@ -876,6 +914,11 @@ export async function screenEvent(ev) {
   const nombre = ev.name;
 
   if (nombre === 'back') return { route: { pop: true } };
+
+  // Pestañas (TabBar): su valor NO es un campo, llega en ev.value (docs #tab-bar).
+  if (nombre === 'cambiarTab') return { state: { tab: String(ev.value) === 'explorar' ? 'explorar' : 'ti' } };
+  // Botón flotante «Buscar música»: cambia a la pestaña Explorar (con el buscador arriba).
+  if (nombre === 'irBuscar') return { state: { tab: 'explorar' } };
 
   if (nombre === 'open') {
     // Plataformas del menú real del sitio, una vez cada 7 días (populares como respaldo).
