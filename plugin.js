@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.5.0 «Las letras»
+   SusejingOst — 0.5.1 «La exportación limpia»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -1130,4 +1130,4 @@ export async function lyrics(query) {
   }
 }
 
-export { VERSION, lyrics };
+export { VERSION };
