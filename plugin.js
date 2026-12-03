@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.7.0 «La calidad»
+   SusejingOst — 0.8.0 «La elegancia»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -1174,38 +1174,76 @@ function mmss(ms) {
   return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
 }
 
-// 't:https://downloads.khinsider.com/game-soundtracks/album/SLUG/pista.mp3' → 'a:SLUG'
+// El slug del álbum desde el ref de pista. DOS formatos (0.8.0, la causa
+// del «no veo nada de cola»): la página khinsider usa /album/SLUG/, pero
+// desde 0.1.5 los refs de pista llevan la URL DIRECTA del CDN, que NO la
+// tiene: vgmtreasurechest.com/soundtracks/SLUG/... (y vgmsite igual).
 function albumDeRef(ref) {
-  const m = /\/album\/([^/]+)\//.exec(String(ref || ''));
-  return m ? 'a:' + m[1] : null;
+  const s = String(ref || '');
+  let m = /\/album\/([^/]+)\//.exec(s);
+  if (m) return 'a:' + m[1];
+  m = /\/soundtracks\/([^/]+)\//.exec(s);
+  if (m) return 'a:' + m[1];
+  return null;
 }
 
+// 0.8.0 «La elegancia»: el panel ya no se queda mudo si el índice
+// no coincide (la causa del «no veo nada de cola»: si i<0 la lista
+// de episodios NO se mostraba). Ahora la cola se muestra SIEMPRE
+// que haya pistas, con portada arriba (elemento image), estado
+// «Pista N de M · título · tiempo» (y ⏸ si está en pausa) y el
+// botón «Auto»: reproducción automática de la siguiente pista
+// (player.autoNext, docs #autonext) — la cola que se avanza sola,
+// estilo YouTube Music. Sin capacidad nueva ni hosts nuevos.
 export async function panel(context) {
   const en = String((context && context.lang) || '').toLowerCase().indexOf('en') === 0;
   const elementos = [];
   let lineaPista = '';
   let pistaActual = '';
+  let portada = null;
   const refAlbum = albumDeRef(context && context.ref);
   if (refAlbum) {
     try {
       const serie = await episodes(refAlbum); // conCache: barato tras la primera
       const eps = serie.episodes || [];
-      const i = eps.findIndex(function (e) { return e.ref === context.ref; });
-      if (i >= 0) {
-        pistaActual = String(eps[i].title || '');
-        lineaPista = (en ? 'Track ' : 'Pista ') + (i + 1) + ' ' + (en ? 'of ' : 'de ') + eps.length;
-        elementos.push({ type: 'episodes', ref: refAlbum });
+      if (eps.length) {
+        let i = eps.findIndex(function (e) { return e.ref === context.ref; });
+        if (i < 0) {
+          // Plan B: emparejar por título (el ref llegó distinto).
+          const t = String((context && context.episodeTitle) || '').toLowerCase();
+          if (t) i = eps.findIndex(function (e) { return String(e.title || '').toLowerCase() === t; });
+        }
+        if (i >= 0) {
+          pistaActual = String(eps[i].title || '');
+          lineaPista = (en ? 'Track ' : 'Pista ') + (i + 1) + ' ' + (en ? 'of ' : 'de ') + eps.length;
+        } else {
+          lineaPista = (en ? 'Playing' : 'Sonando') + ' · ' + eps.length + (en ? ' tracks' : ' pistas');
+        }
+        if (eps[0] && eps[0].still && String(eps[0].still).indexOf('https://') === 0) {
+          portada = eps[0].still; // elemento image: si falla, no ocupa lugar ni rompe
+        }
+        elementos.push({ type: 'episodes', ref: refAlbum }); // LA COLA, siempre
       }
     } catch (e) { /* sin lista el panel sigue honesto */ }
   }
+  const pausado = !!(context && context.paused);
+  if (!lineaPista) lineaPista = en ? 'Playing' : 'Sonando';
+  const tiempos = context && context.durationMs
+    ? ' · ' + mmss(context.positionMs) + ' / ' + mmss(context.durationMs) : '';
   elementos.unshift({
     type: 'status',
-    text: ((lineaPista || (en ? 'Playing' : 'Sonando')) + (pistaActual ? ' · ' + pistaActual : '')
-      + (context && context.durationMs ? ' · ' + mmss(context.positionMs) + ' / ' + mmss(context.durationMs) : '')).slice(0, 200)
+    text: ((pausado ? '⏸ ' : '▶ ') + (lineaPista + (pistaActual ? ' · ' + pistaActual : '') + tiempos)).slice(0, 200)
   });
+  if (portada) {
+    elementos.unshift({ type: 'image', url: portada, aspect: '1:1', alt: pistaActual || 'SusejingOst' });
+  }
+  // Auto (reproducción automática de la siguiente): el estado real
+  // viene de context.player.autoNext (Kino lo guarda por plugin).
+  const autoOn = !!(context && context.player && context.player.autoNext && context.player.autoNext.enabled);
   elementos.push({ type: 'row', gap: 'small', children: [
     { type: 'button', key: 'atras10', label: '−10 s' },
-    { type: 'button', key: 'adelante10', label: '+10 s' }
+    { type: 'button', key: 'adelante10', label: '+10 s' },
+    { type: 'button', key: 'auto', label: autoOn ? (en ? 'Auto: on ✓' : 'Auto: encendido ✓') : (en ? 'Auto: next ▶' : 'Auto: siguiente ▶') }
   ] });
   return {
     title: String((context && (context.episodeTitle || context.title)) || 'SusejingOst').slice(0, 60),
@@ -1217,6 +1255,14 @@ export async function panel(context) {
 export async function panelAction(event, context) {
   if (event.key === 'atras10') return { player: { seekToMs: Math.max(0, (context.positionMs || 0) - 10000) } };
   if (event.key === 'adelante10') return { player: { seekToMs: Math.max(0, Math.min(context.durationMs || 0, (context.positionMs || 0) + 10000)) } };
+  if (event.key === 'auto') {
+    const on = !!(context && context.player && context.player.autoNext && context.player.autoNext.enabled);
+    const en = String((context && context.lang) || '').toLowerCase().indexOf('en') === 0;
+    if (on) {
+      return { player: { autoNext: { enabled: false } }, message: en ? 'Autoplay off' : 'Reproducción automática apagada' };
+    }
+    return { player: { autoNext: { enabled: true, countdownS: 5 } }, message: en ? 'Autoplay on: next track in 5 s' : 'Reproducción automática: siguiente pista en 5 s' };
+  }
   return null;
 }
 
