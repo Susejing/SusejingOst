@@ -1,13 +1,28 @@
 {
   "id": "susejingost",
   "name": "SusejingOst",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 19,
   "entry": "plugin.js",
   "description": "La banda sonora de tus juegos: álbumes de KHInsider (galgames, JRPGs y más) con portadas, búsqueda, álbum completo como cola de reproducción, navegación por plataforma y descargas para escuchar sin conexión. MP3 directo, sin cuentas.",
-  "categories": ["utilities"],
-  "capabilities": ["search", "home", "browse", "episodes", "resolve", "download", "screen", "lyrics"],
-  "panel": { "label": "Cola", "labelEn": "Queue", "icon": "list" },
+  "categories": [
+    "utilities"
+  ],
+  "capabilities": [
+    "search",
+    "home",
+    "browse",
+    "episodes",
+    "resolve",
+    "download",
+    "screen",
+    "lyrics"
+  ],
+  "panel": {
+    "label": "Cola",
+    "labelEn": "Queue",
+    "icon": "list"
+  },
   "screen": {
     "label": "Explorar",
     "labelEn": "Explore",
@@ -19,16 +34,48 @@
     "vgmtreasurechest.com",
     "*.vgmtreasurechest.com",
     "vgmsite.com",
-    "*.vgmsite.com"
-  , "lrclib.net"],
+    "*.vgmsite.com",
+    "lrclib.net"
+  ],
   "discoverable": false,
   "color": "#7C4DFF",
-  "enhancements": { "32": {} },
+  "enhancements": {
+    "32": {}
+  },
   "settings": [
-    { "key": "seccion", "type": "section", "label": "KHInsider" },
-    { "key": "estado", "type": "status", "label": "Estado" },
-    { "key": "sonda", "type": "action", "label": "Sondear KHInsider" },
-    { "key": "calidad", "type": "select", "label": "Calidad de audio", "labelEn": "Audio quality", "default": "mp3", "options": [ { "value": "mp3", "label": "MP3 (compatible todo)", "labelEn": "MP3 (plays everything)" }, { "value": "flac", "label": "FLAC (sin pérdida, si el álbum la tiene)", "labelEn": "FLAC (lossless, when available)" } ] }
-  
+    {
+      "key": "seccion",
+      "type": "section",
+      "label": "KHInsider"
+    },
+    {
+      "key": "estado",
+      "type": "status",
+      "label": "Estado"
+    },
+    {
+      "key": "sonda",
+      "type": "action",
+      "label": "Sondear KHInsider"
+    },
+    {
+      "key": "calidad",
+      "type": "select",
+      "label": "Calidad de audio",
+      "labelEn": "Audio quality",
+      "default": "mp3",
+      "options": [
+        {
+          "value": "mp3",
+          "label": "MP3 (compatible todo)",
+          "labelEn": "MP3 (plays everything)"
+        },
+        {
+          "value": "flac",
+          "label": "FLAC (sin pérdida, si el álbum la tiene)",
+          "labelEn": "FLAC (lossless, when available)"
+        }
+      ]
+    }
   ]
 }

@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 1.0.0 «La cara nueva»
+   SusejingOst — 1.1.0 «El sofá»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -819,10 +819,15 @@ export async function screen(ctx) {
     // «Explorar»: búsqueda, favoritos/biblioteca, tipos, plataformas, años y letras.
     // La pestaña vive en state.tab (el TabBar NO es un campo: docs #tab-bar);
     // Novedades y Top 40 comparten la MISMA memoria conCache del Inicio.
+    // 1.1.0 «El sofá»: el héroe es un CARRUSEL (PageView) de hasta 4 destacados
+    // que ROTAN SOLOS (autoPlayMs 5000, se pausa al enfocar: cómodo en TV con
+    // control) y la pestaña Explorar lleva BADGE con el número de favoritos.
     const tab = String(estado.tab) === 'explorar' ? 'explorar' : 'ti';
+    const nFavs = Object.keys(leerFavs()).length;
     const pestanas = { type: 'TabBar', key: 'pestanas', value: tab, onChanged: 'cambiarTab', tabs: [
       { value: 'ti', label: es ? 'Para ti' : 'For you', labelEn: 'For you' },
-      { value: 'explorar', label: es ? 'Explorar' : 'Explore', labelEn: 'Explore' }
+      { value: 'explorar', label: es ? 'Explorar' : 'Explore', labelEn: 'Explore',
+        badge: nFavs > 0 ? { text: String(nFavs) } : undefined }
     ] };
     let cuerpoTab;
     if (tab === 'ti') {
@@ -831,18 +836,23 @@ export async function screen(ctx) {
       try { nv = await browse('nuevo', '1'); } catch (e) { nv = null; }
       try { top = await browse('top40', '1'); } catch (e) { top = null; }
       const hijos = [];
-      const destacado = ((nv && nv.items) || []).find(function (x) { return x && x.poster; });
-      if (destacado) {
-        hijos.push({ type: 'heroCard', key: 'heroe',
-          title: String(destacado.title || '').slice(0, 80),
-          text: String(destacado.artist || ''), textEn: String(destacado.artist || ''),
-          image: destacado.poster,
-          buttons: [
-            { type: 'ElevatedButton', labelText: es ? 'Reproducir' : 'Play', labelTextEn: 'Play',
-              onPressed: irAlAlbum(String(destacado.id), String(destacado.title || '')) },
-            { type: 'TextButton', labelText: es ? 'Ver novedades' : 'See new', labelTextEn: 'See new',
-              onPressed: { event: 'explorar', arg: JSON.stringify({ ref: 'l:nuevo', titulo: es ? 'Novedades' : 'New releases' }) } }
-          ] });
+      const destacados = ((nv && nv.items) || []).filter(function (x) { return x && x.poster; }).slice(0, 4);
+      if (destacados.length) {
+        // El carrusel de Kino: páginas que se asoman a los lados y pasan solas;
+        // en TV, Izquierda/Derecha pasan de página (docs #page-view). Vertical
+        // alrededor está permitido (prohibido solo en desplazamiento LATERAL).
+        hijos.push({ type: 'PageView', key: 'heroes', viewportFraction: 0.92, autoPlayMs: 5000,
+          children: destacados.map(function (x) {
+            return { type: 'heroCard', key: 'heroe-' + x.id,
+              title: String(x.title || '').slice(0, 80),
+              text: String(x.artist || ''), textEn: String(x.artist || ''),
+              image: x.poster,
+              h: { compact: 220, expanded: 280 },
+              buttons: [
+                { type: 'ElevatedButton', labelText: es ? 'Reproducir' : 'Play', labelTextEn: 'Play',
+                  onPressed: irAlAlbum(String(x.id), String(x.title || '')) }
+              ] };
+          }) });
       }
       if (nv && nv.items && nv.items.length) {
         hijos.push({ type: 'titleRail', title: es ? 'Novedades' : 'New releases', titleEn: 'New releases',
