@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.8.0 «La elegancia»
+   SusejingOst — 0.9.0 «La vitrina»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -813,7 +813,23 @@ export async function screen(ctx) {
         icon: 'schedule' };
     }
   } else {
-    // main: búsqueda + favoritos/biblioteca + recientes + tipos + plataformas + años + letras
+    // main: búsqueda + favoritos/biblioteca + NOVEDADES + recientes + tipos + plataformas + años + letras
+    // 0.9.0 «La vitrina»: portadas grandes estilo YouTube Music. Novedades trae
+    // la primera página de /top-100-newly-added (la MISMA memoria del Inicio:
+    // conCache, barato tras la primera visita); si no responde, la sección se
+    // omite sin tumbar la pantalla. Recientes pasa de filas de texto a
+    // titleGrid con portadas (los items ya están en la biblioteca, abrirlos
+    // nativamente no pierde nada).
+    let vitrina = null;
+    try {
+      const nv = await browse('nuevo', '1');
+      if (nv && nv.items && nv.items.length) {
+        vitrina = { type: 'Column', gap: 8, children: [
+          { type: 'Text', text: es ? 'Novedades' : 'New releases', textEn: 'New releases', style: 'h3' },
+          { type: 'titleGrid', items: nv.items.slice(0, 12), columns: 3 }
+        ] };
+      }
+    } catch (e) { /* sin red ahora: la vitrina se omite, honesto */ }
     const f = leerFavs();
     const rec = leerRecientes().slice(0, 6);
     const letras = [];
@@ -833,10 +849,14 @@ export async function screen(ctx) {
         { type: 'TextButton', key: 'b-biblioteca', icon: 'schedule',
           labelText: es ? 'Biblioteca' : 'Library', labelTextEn: 'Library', onPressed: 'irBiblioteca' }
       ])
-    ].concat(rec.length ? [seccion('Recientes', 'Recent', rec.map(function (x) {
-      return { type: 'TextButton', key: 'r-' + x.slug, labelText: x.titulo, labelTextEn: x.titulo,
-        onPressed: { event: 'verItem', arg: JSON.stringify({ slug: x.slug, titulo: x.titulo, poster: x.poster || '' }) } };
-    }))] : []).concat([
+    ].concat(vitrina ? [vitrina] : []).concat(rec.length ? [{ type: 'Column', gap: 8, children: [
+      { type: 'Text', text: es ? 'Recientes' : 'Recent', textEn: 'Recent', style: 'h3' },
+      { type: 'titleGrid', items: rec.map(function (x) {
+          const it = { id: x.slug, ref: 'a:' + x.slug, title: x.titulo, kind: 'music' };
+          if (x.poster) it.poster = x.poster;
+          return it;
+        }), columns: 3 }
+    ] }] : []).concat([
       seccion('Tipos', 'Types', TIPOS_EXPLORAR.map(function (t) { return botonRef(t.nombre, 'tipo:' + t.slug, es); })),
       seccion('Plataformas', 'Platforms', listaPlataformas().slice(0, 11).map(function (p) {
         return botonRef(p.nombre, 'plat:' + p.slug, es);
