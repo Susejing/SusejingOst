@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.5.1 «La exportación limpia»
+   SusejingOst — 0.6.0 «La cola visible»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -1128,6 +1128,64 @@ export async function lyrics(query) {
   } catch (e) {
     return null;
   }
+}
+
+
+// ============================================================
+// El panel del reproductor (apiVersion 9, docs/player-panel.md):
+// la cola visible estilo YouTube Music. Kino pone el botón «Cola»
+// junto al de subtítulos mientras suena una pista nuestra. El
+// elemento "episodes" dibuja la lista de pistas del álbum con la
+// actual resaltada; tocar una la reproduce. Sin capacidad nueva.
+function mmss(ms) {
+  const s = Math.max(0, Math.round((ms || 0) / 1000));
+  return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+}
+
+// 't:https://downloads.khinsider.com/game-soundtracks/album/SLUG/pista.mp3' → 'a:SLUG'
+function albumDeRef(ref) {
+  const m = /\/album\/([^/]+)\//.exec(String(ref || ''));
+  return m ? 'a:' + m[1] : null;
+}
+
+export async function panel(context) {
+  const en = String((context && context.lang) || '').toLowerCase().indexOf('en') === 0;
+  const elementos = [];
+  let lineaPista = '';
+  let pistaActual = '';
+  const refAlbum = albumDeRef(context && context.ref);
+  if (refAlbum) {
+    try {
+      const serie = await episodes(refAlbum); // conCache: barato tras la primera
+      const eps = serie.episodes || [];
+      const i = eps.findIndex(function (e) { return e.ref === context.ref; });
+      if (i >= 0) {
+        pistaActual = String(eps[i].title || '');
+        lineaPista = (en ? 'Track ' : 'Pista ') + (i + 1) + ' ' + (en ? 'of ' : 'de ') + eps.length;
+        elementos.push({ type: 'episodes', ref: refAlbum });
+      }
+    } catch (e) { /* sin lista el panel sigue honesto */ }
+  }
+  elementos.unshift({
+    type: 'status',
+    text: ((lineaPista || (en ? 'Playing' : 'Sonando')) + (pistaActual ? ' · ' + pistaActual : '')
+      + (context && context.durationMs ? ' · ' + mmss(context.positionMs) + ' / ' + mmss(context.durationMs) : '')).slice(0, 200)
+  });
+  elementos.push({ type: 'row', gap: 'small', children: [
+    { type: 'button', key: 'atras10', label: '−10 s' },
+    { type: 'button', key: 'adelante10', label: '+10 s' }
+  ] });
+  return {
+    title: String((context && (context.episodeTitle || context.title)) || 'SusejingOst').slice(0, 60),
+    refreshMs: 5000,
+    elements: elementos
+  };
+}
+
+export async function panelAction(event, context) {
+  if (event.key === 'atras10') return { player: { seekToMs: Math.max(0, (context.positionMs || 0) - 10000) } };
+  if (event.key === 'adelante10') return { player: { seekToMs: Math.max(0, Math.min(context.durationMs || 0, (context.positionMs || 0) + 10000)) } };
+  return null;
 }
 
 export { VERSION };
