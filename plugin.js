@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.4.0 «Descargas»
+   SusejingOst — 0.5.0 «Las letras»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -1052,4 +1052,82 @@ export async function action(key) {
   return { message: lineas.join(' | ') };
 }
 
-export { VERSION };
+
+// ============================================================
+// Letras (apiVersion 19, docs/contract.md #lyrics): LRCLIB.
+// Kino muestra el botón «Letra» en el reproductor de música y
+// llama lyrics(query) EN SEGUNDO PLANO (10 s, nunca «No responde»)
+// solo cuando la persona activó la letra para esa canción.
+// Nunca se envía la dirección del audio: solo título/artista/álbum.
+// Devolver null = «nada para esta canción» (un fallo nunca se guarda).
+var LRC_BASE = 'https://lrclib.net';
+
+function lrcNormaliza(s) {
+  return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+// "[mm:ss.xx] texto" (y variantes .x / .xxx, y dobles marcas por línea).
+function lrcLineas(lrc) {
+  const lineas = [];
+  const filas = String(lrc || '').split('\n');
+  for (let i = 0; i < filas.length && lineas.length < 800; i++) {
+    const marcas = filas[i].match(/\[(\d+):(\d+)(?:[.:](\d{1,3}))?\]/g);
+    if (!marcas) continue;
+    const texto = filas[i].replace(/\[(\d+):(\d+)(?:[.:](\d{1,3}))?\]/g, '').trim();
+    if (!texto) continue;
+    for (let j = 0; j < marcas.length; j++) {
+      const t = marcas[j].match(/\[(\d+):(\d+)(?:[.:](\d{1,3}))?\]/);
+      const frac = t[3] ? Number(t[3]) : 0;
+      const msFrac = !t[3] ? 0 : (t[3].length === 3 ? frac : (t[3].length === 2 ? frac * 10 : frac * 100));
+      lineas.push({ ms: Number(t[1]) * 60000 + Number(t[2]) * 1000 + msFrac, text: texto });
+    }
+  }
+  return lineas;
+}
+
+export async function lyrics(query) {
+  try {
+    const q = query && typeof query === 'object' ? query : {};
+    const titulo = String(q.title || '').trim();
+    if (titulo.length < 2) return null;
+    const artista = String(q.artist || '').trim();
+    const ruta = '/api/search?track_name=' + encodeURIComponent(titulo)
+      + (artista ? '&artist_name=' + encodeURIComponent(artista) : '');
+    const r = await kino.fetch(LRC_BASE + ruta, { timeoutMs: 8000 });
+    if (!r.ok) return null;
+    let lista = [];
+    try { lista = JSON.parse(await r.text()) || []; } catch (e2) { return null; }
+    if (!lista.length) return null;
+    // La mejor candidata: título exacto > parecido, artista igual, duración a menos de 3 s.
+    const dur = q.durationMs ? Number(q.durationMs) / 1000 : 0;
+    let mejor = null;
+    let mejorP = -1;
+    for (let i = 0; i < lista.length; i++) {
+      const e = lista[i];
+      let p = 0;
+      const tn = lrcNormaliza(e.trackName);
+      if (tn === lrcNormaliza(titulo)) p += 4;
+      else if (tn.indexOf(lrcNormaliza(titulo)) >= 0 || lrcNormaliza(titulo).indexOf(tn) >= 0) p += 2;
+      if (artista && lrcNormaliza(e.artistName) === lrcNormaliza(artista)) p += 2;
+      if (dur && e.duration) {
+        const d = Math.abs(Number(e.duration) - dur);
+        if (d < 3) p += 3; else if (d < 10) p += 1;
+      }
+      if (p > mejorP) { mejorP = p; mejor = e; }
+    }
+    if (!mejor) return null;
+    const res = { label: 'LRCLIB' };
+    if (mejor.duration) res.matchDurationMs = Math.round(Number(mejor.duration) * 1000);
+    if (mejor.instrumental) { res.instrumental = true; return res; }
+    const sinc = lrcLineas(mejor.syncedLyrics);
+    if (sinc.length) res.synced = sinc;
+    const plano = String(mejor.plainLyrics || '');
+    if (plano) res.plain = plano;
+    if (!res.synced && !res.plain) return null;
+    return res;
+  } catch (e) {
+    return null;
+  }
+}
+
+export { VERSION, lyrics };
