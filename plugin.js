@@ -1,5 +1,5 @@
 /* ============================================================
-   SusejingOst — 0.3.3 «Las URLs verdaderas»
+   SusejingOst — 0.4.0 «Descargas»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -55,7 +55,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '0.3.3';
+const VERSION = '0.4.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
