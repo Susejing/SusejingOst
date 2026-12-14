@@ -1,4 +1,3 @@
-/* ============================================================
    SusejingOst — 1.1.0 «El sofá»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
@@ -55,7 +54,7 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
