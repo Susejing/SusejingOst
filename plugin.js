@@ -85,7 +85,8 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '1.2.3';
+const VERSION = '1.2.4';
+// 1.2.4 «EN LA TIENDA»: discoverable true y categoría musica en el manifiesto: SusejingOst entra a la tienda de Kino (De la comunidad).
 // 1.2.3 «EL CANDADO VIVO»: la verificación vale ~24 h y se re-chequea con la bóveda de Kino (vault). Quien sale del grupo de Telegram queda fuera en máximo un día.
 // 1.2.2 «EL INICIO SILENCIOSO»: sin verificar, el Inicio de Kino muestra una fila guía en vez del error «no cargó».
 // ── El candado de Telegram (capacidades «identity» y «vault», Kino 0.9.90+) ───────────────

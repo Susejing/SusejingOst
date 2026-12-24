@@ -1,12 +1,13 @@
 {
   "id": "susejingost",
   "name": "SusejingOst",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "apiVersion": 28,
   "entry": "plugin.js",
   "icon": "icon.png",
   "description": "La banda sonora de tus juegos: álbumes de KHInsider (galgames, JRPGs y más) con portadas, búsqueda, álbum completo como cola de reproducción, navegación por plataforma y descargas para escuchar sin conexión. MP3 directo, sin cuentas. Con tema para toda la app y widget de novedades.",
   "categories": [
+    "musica",
     "utilities"
   ],
   "capabilities": [
@@ -40,7 +41,7 @@
     "*.vgmsite.com",
     "lrclib.net"
   ],
-  "discoverable": false,
+  "discoverable": true,
   "color": "#7C4DFF",
   "enhancements": {
     "32": {},
@@ -84,7 +85,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "4aea575e53fa31f5556675d924d701dd42ace156a744c159ca22ddc3f4e923228e56a666ff7a0b0f99e8cf6eb02a0d83fedc5870117c845845848fb3c4ada807"
+    "value": "88cc5fbce2c4ff0cb286fba22fde24ca7bd714860ed7b5c9be30ea502526610ede49fcf76f03d7072c2447438b24974f96f8d94f5db1bb348983dffc81af7506"
   },
   "appThemes": [
     {
