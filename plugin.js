@@ -1,4 +1,4 @@
-   SusejingOst — 1.1.0 «El sofá»
+/*   SusejingOst — 1.1.2 «La apertura que faltaba»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -51,10 +51,15 @@
    las pantallas: screen() es vista PURA (lee storage, cero red);
    la red va en screenEvent (open/buscar/explorar/mas), 20 s por
    evento. Todo botón lleva gemelo En. Sondeo: +letraA.
+   1.1.2: EL PLUGIN NO CARGABA («unexpected character» en Kino):
+   la línea 1 perdió el «/*» que abría ESTE bloque de comentario;
+   QuickJS leía la historia completa como código y moría en el
+   primer guión largo. Restaurado el «/*» y bump 1.1.1→1.1.2.
+   Nada más cambió.
    ============================================================ */
 'use strict';
 
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
