@@ -85,7 +85,8 @@
    ============================================================ */
 'use strict';
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
+// 1.2.2 «EL INICIO SILENCIOSO»: sin verificar, el Inicio de Kino muestra una fila guía en vez del error «no cargó».
 // ── El candado de Telegram (capacidad «identity», Kino 0.9.77+) ───────────────
 // SusejingOst solo funciona para quien está en el grupo de Kino en Telegram
 // (t.me/Kinoapptv). Kino mismo lo exige al instalar o actualizar este plugin,
@@ -501,7 +502,9 @@ function listaDe(id) {
 /* ---------- Capacidades ---------- */
 
 export async function home() {
-  if (!sjTgOk()) throw sjTgPorton();
+  if (!sjTgOk()) {
+    return [{ id: 'sjtg', title: 'SusejingOst: verifica tu Telegram para ver su contenido (ábrela y toca «Verificar ahora»)', items: [] }];
+  }
   // Una fila por lista; la que falle se salta y no tumba el Inicio.
   const filas = await enPocoAPoco(LISTAS, 4, async function (l) {
     try {
@@ -540,7 +543,7 @@ function rutaDeLista(id) {
 }
 
 export async function browse(ref, cursor) {
-  if (!sjTgOk()) throw sjTgPorton();
+  if (!sjTgOk()) return { items: [] };
   const id = String(ref || '').replace(/^l:/, '');
   const ruta = rutaDeLista(id);
   if (!ruta) throw kino.error('not_found', 'Sección desconocida');

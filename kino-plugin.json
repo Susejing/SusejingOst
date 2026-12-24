@@ -1,7 +1,7 @@
 {
   "id": "susejingost",
   "name": "SusejingOst",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -83,7 +83,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "5ea77b356f5c2b8370d1590274df9d821a5b68c5a6b05649539af4dac01ecc2c79ec108888587533cb582d72eff188e507dd793b2db7aa26954c3917db937105"
+    "value": "f6e5fedc7f1336ee2d4b94328791f907b676eae74aaee720080bbdb2c806a25534c6847fe5656192ba24bff0903122de158e3c1798c70e7c438b32c624cf7d0f"
   },
   "appThemes": [
     {
