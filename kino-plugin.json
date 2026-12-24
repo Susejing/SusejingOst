@@ -1,11 +1,11 @@
 {
   "id": "susejingost",
   "name": "SusejingOst",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",
-  "description": "La banda sonora de tus juegos: álbumes de KHInsider (galgames, JRPGs y más) con portadas, búsqueda, álbum completo como cola de reproducción, navegación por plataforma y descargas para escuchar sin conexión. MP3 directo, sin cuentas.",
+  "description": "La banda sonora de tus juegos: álbumes de KHInsider (galgames, JRPGs y más) con portadas, búsqueda, álbum completo como cola de reproducción, navegación por plataforma y descargas para escuchar sin conexión. MP3 directo, sin cuentas. Con tema para toda la app y widget de novedades.",
   "categories": [
     "utilities"
   ],
@@ -41,7 +41,8 @@
   "discoverable": false,
   "color": "#7C4DFF",
   "enhancements": {
-    "32": {}
+    "32": {},
+    "35": {}
   },
   "settings": [
     {
@@ -81,6 +82,82 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "27336a0851f1a1eeb540e69b0c7e437c8eff17a9ef85ebb227e99c424da1777bc695f3de236ba865986eba5a3fba6e09a6fdb06ede0a42674433ce5e06c30604"
-  }
+    "value": "486625efab236a0ded3e0903c85f1d2b45a2b8e2ac68f3f9e6931b53a9afee36e0393cfb42de03e3c7a5e65dc3db74c4386a6e654c438e591f377bb534462008"
+  },
+  "appThemes": [
+    {
+      "id": "ost-nocturno",
+      "name": {
+        "es": "OST Nocturno",
+        "en": "OST Nocturne"
+      },
+      "colors": {
+        "accent": "#7C4DFF",
+        "onAccent": "#FFFFFF",
+        "background": "#0A0A1C",
+        "surface": "#151532",
+        "surfaceHigh": "#1F1F4A",
+        "textPrimary": "#EDEBFF",
+        "textSecondary": "#9FA5D8",
+        "focus": "#A78BFA",
+        "onFocus": "#0A0A1C",
+        "outline": "#2A2A58",
+        "railPanel": "#101028",
+        "success": "#6EE7B7",
+        "warning": "#FBBF24",
+        "error": "#F87171",
+        "favorite": "#FFB300"
+      },
+      "background": {
+        "type": "gradient",
+        "colors": [
+          "#0A0A1C",
+          "#151040"
+        ],
+        "angle": 180
+      },
+      "shape": {
+        "cardRadius": 16,
+        "channelRadius": 14,
+        "buttonRadius": 24,
+        "chipRadius": 20,
+        "dialogRadius": 20,
+        "inputRadius": 12
+      },
+      "elevation": {
+        "cardShadow": 0.6,
+        "dialogShadow": 0.7
+      },
+      "motion": {
+        "heroDrift": "on",
+        "crossfadeMs": 240
+      },
+      "player": {
+        "buttonShape": "rounded",
+        "playButtonScale": 1.15,
+        "seekBarScale": 1.15,
+        "labelScale": 1.05
+      },
+      "adjustable": {
+        "colors.accent": {
+          "swatches": [
+            "#7C4DFF",
+            "#FF6D00",
+            "#00E5FF",
+            "#F43F5E"
+          ]
+        },
+        "shape.cardRadius": {
+          "min": 0,
+          "max": 24
+        },
+        "typography.scale": {
+          "min": 0.9,
+          "max": 1.2
+        },
+        "background": true
+      },
+      "pluginColors": "respect"
+    }
+  ]
 }

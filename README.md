@@ -18,6 +18,10 @@ reproducción, letras y descargas para escuchar sin conexión. MP3 directo, sin 
 | Pantalla «Explorar» | Búsqueda propia con campo de texto, navegación por plataforma (el menú real del sitio) y por año (1990 a hoy), con «cargar más». |
 | Panel «Cola» | El álbum en reproducción como cola: saltar pista, −10 s, +10 s y reproducción automática de la siguiente. |
 | Letras | Cuando Kino pide la letra de una pista, se busca en `lrclib.net`. |
+| Radio sin fin | Con la cola vacía, Kino pregunta qué sigue y el plugin sirve otro álbum (tus recientes, tus favoritos o una novedad): la música no se acaba. |
+| Cola editable | El panel «Cola» baraja lo que viene («Mezclar»), vacía las próximas y dice cuántas pistas quedan. |
+| Widget del Home | El widget genérico de Kino para la pantalla de inicio de Android, con las 6 OST recién agregadas (Kino 0.9.94+). |
+| Tema de la app | «OST Nocturno»: el cielo púrpura del arte, para toda la app. Se activa en Ajustes ▸ Apariencia o con el botón de Explorar, y se personaliza (acento, esquinas, tamaño del texto, fondo). |
 
 ## Ajustes
 
@@ -51,6 +55,9 @@ así que la tarjeta lleva el arte propio del plugin.
 
 - **1.1.3** — El icono que faltaba: el manifiesto declara `icon.png` (el arte nuevo,
   512×512) y el repositorio queda limpio del material del ejemplo que le sirvió de base.
+- **1.2.0** — La noche es joven: tema «OST Nocturno» para toda la app (con botón en
+  Explorar), radio sin fin cuando el álbum se acaba, cola editable en el panel
+  (mezclar/vaciar) y widget del Home con las novedades.
 - **1.1.2** — El plugin no cargaba: la línea 1 había perdido el `/*` de su cabecera.
 - **1.1.0 / 1.1.1** — Cola «panel», pantalla «Explorar», letras y descargas.
 - **0.1.x / 0.2.0** — Los primeros pasos: ids válidos, la URL verdadera del CDN,

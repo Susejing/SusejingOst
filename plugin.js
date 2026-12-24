@@ -1,4 +1,4 @@
-/*   SusejingOst — 1.1.3 «El icono que faltaba»
+/*   SusejingOst — 1.2.0 «La noche es joven»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -66,10 +66,26 @@
    repo) y fuera la basura del template (GUIDE.md, contract.json,
    kino.d.ts, ui.md, ui-img/, sdk/, test/, fixtures/). NADA del
    código cambió: solo versión, manifiesto y papeleo.
+   1.2.0: LA NOCHE ES JOVEN, CUATRO PIEZAS DE LA API NUEVA
+   (estudiada en el SDK oficial kinotvapp/kino-plugins, contrato
+   42; el teléfono ya corre Kino con API 42): (1) TEMA «OST
+   Nocturno» para TODA la app (appThemes, apiVersion 18+): cielo
+   púrpura del arte del icono, gradiente, esquinas y reproductor
+   a juego, ajustable desde Apariencia; botón en Explorar para
+   activarlo/verlo (go.useTheme + activeTheme). (2) RADIO SIN
+   FIN (upNext, de la cola de la 32): cuando el álbum se acaba,
+   Kino pregunta qué sigue y servimos otro álbum (recientes →
+   favoritos → novedades), 15 pistas por tandita. (3) COLA
+   EDITABLE en el panel (kino.player.queue): «Mezclar» (baraja
+   las próximas con move), «Vaciar próximas» (clear) y el estado
+   cuenta cuántas vienen. (4) WIDGET DEL HOME de Android
+   (enhancements 35): widget() sirve las 6 OST recién agregadas;
+   un toque abre el álbum. El apiVersion sigue en 19: todo lo
+   nuevo es aditivo (enhancements 32/35) o de la 18 (appThemes).
    ============================================================ */
 'use strict';
 
-const VERSION = '1.1.3';
+const VERSION = '1.2.0';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes
@@ -899,6 +915,14 @@ export async function screen(ctx) {
         const L = String.fromCharCode(65 + c);
         letras.push(botonRef(L, 'letra:' + L.toLowerCase(), es));
       }
+      // 1.2.0: el tema propio de la app se activa desde aquí. activeTheme
+      // dice si el nuestro ya está puesto (docs themes.md #use-theme) y el
+      // mismo botón alterna: a null vuelve al tema de Kino.
+      const temaOn = String(ctx.activeTheme || '') === 'ost-nocturno';
+      const bTema = { type: 'TextButton', key: 'b-tema', icon: 'magic',
+        labelText: temaOn ? (es ? 'Tema OST Nocturno ✓' : 'OST Nocturne theme ✓') : (es ? 'Poner tema OST' : 'Apply OST theme'),
+        labelTextEn: temaOn ? 'OST Nocturne theme ✓' : 'Apply OST theme',
+        onPressed: { go: { useTheme: { theme: temaOn ? null : 'ost-nocturno' } } } };
       cuerpoTab = { type: 'SingleChildScrollView', key: 'cuerpoExplorar', children: [
         { type: 'TextField', key: 'q',
           labelText: es ? 'Buscar álbumes o canciones' : 'Search albums or songs',
@@ -909,7 +933,8 @@ export async function screen(ctx) {
             labelText: es ? ('Favoritos' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')) : ('Favorites' + (Object.keys(f).length ? ' (' + Object.keys(f).length + ')' : '')),
             labelTextEn: 'Favorites', onPressed: 'irFavoritos' },
           { type: 'TextButton', key: 'b-biblioteca', icon: 'schedule',
-            labelText: es ? 'Biblioteca' : 'Library', labelTextEn: 'Library', onPressed: 'irBiblioteca' }
+            labelText: es ? 'Biblioteca' : 'Library', labelTextEn: 'Library', onPressed: 'irBiblioteca' },
+          bTema
         ]),
         seccion('Tipos', 'Types', TIPOS_EXPLORAR.map(function (t) { return botonRef(t.nombre, 'tipo:' + t.slug, es); })),
         seccion('Plataformas', 'Platforms', listaPlataformas().slice(0, 11).map(function (p) {
@@ -1317,9 +1342,25 @@ export async function panel(context) {
   if (!lineaPista) lineaPista = en ? 'Playing' : 'Sonando';
   const tiempos = context && context.durationMs
     ? ' · ' + mmss(context.positionMs) + ' / ' + mmss(context.durationMs) : '';
+  // 1.2.0: la cola VIVA de Kino (kino.player.queue, de la 32): cuántas
+  // vienen para el estado y los botones de Mezclar/Vaciar. Feature-detect
+  // + try/catch: en un Kino sin cola (o con la capacidad apagada) el panel
+  // queda exactamente como siempre.
+  let cola = null;
+  try {
+    if (kino.player && kino.player.queue && typeof kino.player.queue.list === 'function') {
+      cola = await kino.player.queue.list();
+    }
+  } catch (e) { cola = null; }
+  let lineaCola = '';
+  if (cola) {
+    const n = cola.upcomingTotal || 0;
+    const h = cola.historyTotal || 0;
+    lineaCola = ' · ' + (en ? 'next: ' + n + ' · played: ' + h : '⏭ ' + n + (en ? '' : ' próximas') + ' · ' + h + (en ? '' : ' sonadas'));
+  }
   elementos.unshift({
     type: 'status',
-    text: ((pausado ? '⏸ ' : '▶ ') + (lineaPista + (pistaActual ? ' · ' + pistaActual : '') + tiempos)).slice(0, 200)
+    text: ((pausado ? '⏸ ' : '▶ ') + (lineaPista + (pistaActual ? ' · ' + pistaActual : '') + tiempos + lineaCola)).slice(0, 200)
   });
   if (portada) {
     elementos.unshift({ type: 'image', url: portada, aspect: '1:1', alt: pistaActual || 'SusejingOst' });
@@ -1332,6 +1373,17 @@ export async function panel(context) {
     { type: 'button', key: 'adelante10', label: '+10 s' },
     { type: 'button', key: 'auto', label: autoOn ? (en ? 'Auto: on ✓' : 'Auto: encendido ✓') : (en ? 'Auto: next ▶' : 'Auto: siguiente ▶') }
   ] });
+  // 1.2.0: edición de la cola. «Mezclar» baraja las próximas; «Vaciar»
+  // deja solo la que suena (con confirmación de Kino). Solo con cola viva.
+  if (cola && (cola.upcomingTotal || 0) > 0) {
+    const mezclar = { type: 'button', key: 'mezclar', label: '🔀 ' + (en ? 'Shuffle' : 'Mezclar') };
+    if ((cola.upcomingTotal || 0) < 2) { mezclar.enabled = false; } // una sola: nada que barajar
+    elementos.push({ type: 'row', gap: 'small', children: [
+      mezclar,
+      { type: 'button', key: 'vaciar', label: en ? 'Clear upcoming' : 'Vaciar próximas',
+        confirm: en ? 'Remove everything after the track playing?' : '¿Quitar todo lo que viene después de la pista que suena?' }
+    ] });
+  }
   return {
     title: String((context && (context.episodeTitle || context.title)) || 'SusejingOst').slice(0, 60),
     refreshMs: 5000,
@@ -1342,15 +1394,21 @@ export async function panel(context) {
 export async function panelAction(event, context) {
   if (event.key === 'atras10') return { player: { seekToMs: Math.max(0, (context.positionMs || 0) - 10000) } };
   if (event.key === 'adelante10') return { player: { seekToMs: Math.max(0, Math.min(context.durationMs || 0, (context.positionMs || 0) + 10000)) } };
-  if (event.key === 'auto') {
-    const on = !!(context && context.player && context.player.autoNext && context.player.autoNext.enabled);
+  // 1.2.0: las escrituras de la cola valen solo dentro de panelAction (un
+  // toque de la persona) — exactamente lo que exige el contrato de la 32.
+  if (event.key === 'mezclar' || event.key === 'vaciar') {
     const en = String((context && context.lang) || '').toLowerCase().indexOf('en') === 0;
-    if (on) {
-      return { player: { autoNext: { enabled: false } }, message: en ? 'Autoplay off' : 'Reproducción automática apagada' };
-    }
-    return { player: { autoNext: { enabled: true, countdownS: 5 } }, message: en ? 'Autoplay on: next track in 5 s' : 'Reproducción automática: siguiente pista en 5 s' };
-  }
-  return null;
-}
-
-export { VERSION };
+    try {
+      if (event.key === 'vaciar') {
+        const st = await kino.player.queue.clear();
+        const n = st && st.upcomingTotal !== undefined ? st.upcomingTotal : 0;
+        return { message: en ? 'Upcoming cleared' : 'Se vaciaron las próximas' + (n ? ' (' + n + ')' : '') };
+      }
+      // Mezclar: barajar las próximas. Algoritmo seguro con move(): se fija
+      // el ORDEN final (Fisher-Yates sobre los queueId) y luego cada pista
+      // se mueve A SU índice en orden ascendente: el i-ésimo move no toca
+      // lo que ya quedó en 0..i-1. Tope de 30: ni castiga ni se pasa del
+      // plazo de la llamada.
+      let st = await kino.player.queue.list();
+      const proximas = (st.upcoming || []).slice(0, 30);
+      if (proximas.length < 2) {
