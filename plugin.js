@@ -1412,3 +1412,123 @@ export async function panelAction(event, context) {
       let st = await kino.player.queue.list();
       const proximas = (st.upcoming || []).slice(0, 30);
       if (proximas.length < 2) {
+        return { message: en ? 'Nothing to shuffle' : 'No hay nada que mezclar' };
+      }
+      const orden = proximas.map(function (u) { return u.queueId; });
+      for (let i = orden.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = orden[i]; orden[i] = orden[j]; orden[j] = tmp;
+      }
+      for (let i = 0; i < orden.length; i++) {
+        st = await kino.player.queue.move(orden[i], i);
+      }
+      return { message: en ? 'Queue shuffled (' + orden.length + ')' : 'Cola mezclada (' + orden.length + ')' };
+    } catch (e) {
+      const code = e && e.code ? e.code : '';
+      if (code === 'not_allowed') return { message: en ? 'The queue is switched off in Settings' : 'La cola está apagada en Ajustes' };
+      if (code === 'not_playing') return { message: en ? 'Nothing of this plugin is playing' : 'No está sonando nada de este plugin' };
+      return { message: (en ? 'The queue did not budge' : 'La cola no se movió') + (code ? ' (' + code + ')' : '') };
+    }
+  }
+  if (event.key === 'auto') {
+    const on = !!(context && context.player && context.player.autoNext && context.player.autoNext.enabled);
+    const en = String((context && context.lang) || '').toLowerCase().indexOf('en') === 0;
+    if (on) {
+      return { player: { autoNext: { enabled: false } }, message: en ? 'Autoplay off' : 'Reproducción automática apagada' };
+    }
+    return { player: { autoNext: { enabled: true, countdownS: 5 } }, message: en ? 'Autoplay on: next track in 5 s' : 'Reproducción automática: siguiente pista en 5 s' };
+  }
+  return null;
+}
+
+export { VERSION };
+
+/* ---------- 1.2.0: la radio sin fin (upNext) y el widget del Home ---------- */
+
+// Elige el PRÓXIMO álbum para la radio: primero uno distinto de los que la
+// persona ya escuchó (Biblioteca), luego uno de sus favoritos y, si no hay
+// nada propio, una novedad del sitio. Devuelve {slug, titulo} o null.
+// El orden dentro de cada fuente es aleatorio (para no sonar siempre igual).
+function elegirSiguiente(actual, rec, fav) {
+  const vistos = {};
+  if (actual) vistos[actual] = 1;
+  const propios = [];
+  for (let i = 0; i < (rec || []).length; i++) {
+    const x = rec[i];
+    if (x && x.slug && !vistos[x.slug]) { propios.push({ slug: x.slug, titulo: x.titulo }); vistos[x.slug] = 1; }
+  }
+  const clavesFav = Object.keys(fav || {});
+  for (let i = 0; i < clavesFav.length; i++) {
+    const s = clavesFav[i];
+    if (!vistos[s]) { propios.push({ slug: s, titulo: fav[s].titulo }); vistos[s] = 1; }
+  }
+  if (propios.length) return propios[Math.floor(Math.random() * propios.length)];
+  return null;
+}
+
+// upNext (apiVersion 32, ya concedida por enhancements["32"]): Kino lo llama
+// cuando suena la ÚLTIMA pista y no queda nada próximo, y agrega al final lo
+// que devolvamos. Le servimos un álbum entero (15 pistas por tandita) de los
+// recientes/favoritos; si no hay propios, una novedad. Un álbum vacío o una
+// red caída devuelven vacío y Kino deja de preguntar tras 3 tandas (honesto:
+// sin red no hay radio). timeoutsMs.upNext: 20 s, sobrado con el conCache.
+export async function upNext(ctx) {
+  const actual = albumDeRef(ctx && ctx.current && ctx.current.ref);
+  let elegido = null;
+  try {
+    elegido = elegirSiguiente(actual ? actual.slice(2) : null, leerRecientes(), leerFavs());
+  } catch (e) { elegido = null; }
+  if (!elegido) {
+    // Nada propio: una novedad del sitio (la MISMA memoria del Inicio).
+    try {
+      const nv = await browse('nuevo', '1');
+      const items = (nv && nv.items) || [];
+      const sinActual = items.filter(function (x) { return actual ? ('a:' + x.id) !== actual : true; });
+      const fuente = sinActual.length ? sinActual : items;
+      if (fuente.length) {
+        const x = fuente[Math.floor(Math.random() * Math.min(fuente.length, 12))];
+        elegido = { slug: x.id, titulo: x.title };
+      }
+    } catch (e) { elegido = null; }
+  }
+  if (!elegido) return { tracks: [] };
+  try {
+    const serie = await episodes('a:' + elegido.slug);
+    const eps = (serie && serie.episodes) || [];
+    if (!eps.length) return { tracks: [] };
+    const pistas = eps.slice(0, 15).map(function (e) {
+      const t = { ref: e.ref, title: e.title };
+      if (serie.title) t.artist = serie.title; // el álbum como artista: así sale en la cola
+      if (e.still) t.still = e.still;
+      return t;
+    });
+    return { tracks: pistas };
+  } catch (e) {
+    return { tracks: [] }; // sin red: Kino deja de preguntar (3 tandas), sin marcar «No responde»
+  }
+}
+
+// widget (enhancements["35"], Kino 0.9.94+): las 6 OST recién agregadas para
+// el widget genérico de la pantalla de inicio de Android. Kino lo llama como
+// un job en segundo plano (20 s): conCache lo hace barato tras la primera.
+// Un toque abre el álbum aquí mismo; las portadas viven en un host ya
+// declarado. Título ≤ 40, ítems ≤ 6, subtítulo ≤ 60 (contrato kinoHomeWidget).
+export async function widget() {
+  const nv = await browse('nuevo', '1');
+  const items = ((nv && nv.items) || []).filter(function (x) { return x && x.title; }).slice(0, 6);
+  return {
+    title: '🆕 OST recién agregadas',
+    items: items.map(function (x) {
+      const it = {
+        title: String(x.title).slice(0, 60),
+        ref: x.ref,
+        kind: 'music',
+        id: x.id
+      };
+      const sub = String(x.artist || '').slice(0, 60);
+      if (sub) it.subtitle = sub;
+      if (x.poster) it.image = x.poster;
+      return it;
+    })
+  };
+}
