@@ -1,4 +1,4 @@
-/*   SusejingOst — 1.1.2 «La apertura que faltaba»
+/*   SusejingOst — 1.1.3 «El icono que faltaba»
    El plugin de OSTs de Susejing: KHInsider (downloads.khinsider.com)
    directo en Kino. Galgames, JRPGs, soundtracks y gamerips.
    Álbumes completos como cola de música, portadas, búsqueda.
@@ -56,10 +56,20 @@
    QuickJS leía la historia completa como código y moría en el
    primer guión largo. Restaurado el «/*» y bump 1.1.1→1.1.2.
    Nada más cambió.
+   1.1.3: EL ICONO DEL ARTE NUEVO, AL FIN DECLARADO: el manifiesto
+   nunca había llevado el campo «icon», así que Kino enseñaba el
+   genérico. Ahora apunta a icon.png (512×512, paleta 256,
+   92 KB < 128 KB del contrato), subido a mano por el usuario
+   (el conector de GitHub corrompe binarios). De paso, la casa
+   queda limpia: README y NOTICE reescritos para SusejingOst
+   (venían del plugin de Internet Archive del que salió este
+   repo) y fuera la basura del template (GUIDE.md, contract.json,
+   kino.d.ts, ui.md, ui-img/, sdk/, test/, fixtures/). NADA del
+   código cambió: solo versión, manifiesto y papeleo.
    ============================================================ */
 'use strict';
 
-const VERSION = '1.1.2';
+const VERSION = '1.1.3';
 
 const BASE = 'https://downloads.khinsider.com';
 const TTL = 10 * 60 * 1000; // 10 minutos de memoria para listados y álbumes

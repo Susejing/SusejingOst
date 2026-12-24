@@ -1,4 +1,5 @@
-Kino plugin: Internet Archive
-Copyright 2026 kinotvapp
+Kino plugin: SusejingOst
+Copyright 2026 Susejing
 
-Licensed under the Apache License, Version 2.0. See the LICENSE file.
+Based on the Kino example plugin by kinotvapp (kinotvapp/kino-plugin-archive),
+licensed under the Apache License, Version 2.0. See the LICENSE file.

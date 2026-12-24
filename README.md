@@ -1,95 +1,64 @@
-# Internet Archive plugin for Kino
+# SusejingOst — la banda sonora de tus juegos en Kino
 
-A plugin for the Kino video app that brings the public-domain films and classic TV of
-[archive.org](https://archive.org) into Kino's search, Home and player. It is the reference example
-for plugin authors: one manifest, one JavaScript file, no build step.
+Un plugin para la app [Kino](https://github.com/kinotvapp) que trae los álbumes de
+[downloads.khinsider.com](https://downloads.khinsider.com) (KHInsider): soundtracks de
+galgames, JRPGs, gamerips y más. Portadas, búsqueda, el álbum completo como cola de
+reproducción, letras y descargas para escuchar sin conexión. MP3 directo, sin cuentas.
 
-## What it does
+## Qué hace
 
-| Capability | How |
+| Función | Cómo |
 | --- | --- |
-| `search` | Titles in both the `feature_films` (movies) and `classic_tv` (series) collections, up to 25 from each. Besides what was typed (`q`), it asks for the `originalTitle` and up to two of the `altTitles` Kino sends (at most four distinct titles, each cut to its head with `kino.rank.shortQuery`, all asked at once), so a Spanish title finds a film archive.org lists under its original one ("Asalto y robo de un tren" finds *The Great Train Robbery*). An item found more than once is listed once; the rest are ranked with `kino.rank.sortBySimilarity` against every title, near-misses are dropped with `kino.rank.filterRelevant` (an item whose identifier is the title itself always stays), and when Kino knows the `year`, what is from that year (±1) comes first among equals. The `type` Kino sends is only an ordering preference (the collection that matches it comes first), never a filter, because TMDB's movie/tv split does not line up with archive.org's: public-domain films and classic TV are mixed, and a title can exist as both. Characters and words that are query syntax to archive.org (`/`, `-`, `&`, `AND`, `OR`, `NOT`) are cleaned out of what the person typed. |
-| `home` | Three rows: public-domain films, classic TV and classic animation, by downloads, 30 titles each, after the person's own rows if they set addresses (see below). Each row carries a `ref`, so Kino ends it with a "Ver más" card. |
-| `browse` | "Ver más" on a Home row: the same query as the row, 50 titles per page, the page number as the cursor (`"2"`, `"3"`, …). |
-| `episodes` | The video files of an item, in natural order. Files named `S01E02` get that season and number; otherwise they are numbered 1, 2, 3 in order. |
-| `resolve` | The file to play: the item's own mp4/m4v/webm, or the best mp4 archive.org derived from the original (`.avi`, `.mpg`, `.mkv`, `.divx`...). Sibling `.vtt`/`.srt` files become subtitles. |
-| `download` | Declarative, no code: Kino offers the titles for offline viewing on phones and saves what `resolve` returns. That is always one progressive file (mp4, m4v or webm, with its `mime`), never an HLS/DASH manifest, so every title that plays can be downloaded. Installing or updating to a version with it shows "Puede descargar videos para verlos sin conexión". |
+| `search` | Busca álbumes en KHInsider por cualquier título y devuelve fichas con portada. |
+| `home` | Filas de álbumes del sitio para el Inicio de Kino, con «Ver más» al final de cada una. |
+| `browse` | «Ver más» de una fila: misma consulta, página por página. |
+| `episodes` | Las pistas de un álbum, en el orden del sitio, con número y duración. |
+| `resolve` | La URL directa del CDN (`vgmtreasurechest.com` / `vgmsite.com`) que el reproductor del álbum trae escondida en su script: es la que de verdad suena, no el enlace del listado. |
+| `download` | Declarativo, sin código: Kino ofrece los álbumes para escucharlos sin conexión (MP3, o FLAC si el álbum lo tiene y eliges esa calidad). |
+| Pantalla «Explorar» | Búsqueda propia con campo de texto, navegación por plataforma (el menú real del sitio) y por año (1990 a hoy), con «cargar más». |
+| Panel «Cola» | El álbum en reproducción como cola: saltar pista, −10 s, +10 s y reproducción automática de la siguiente. |
+| Letras | Cuando Kino pide la letra de una pista, se busca en `lrclib.net`. |
 
-Two things it does not try to be clever about, so do not copy them as intended behavior:
-an item found inside a collection or in the built-in rows that bundles several films is exposed as
-a single `movie`, and `resolve` plays its first video in natural name order (put its own address in
-Configurar to get one card per video); and episodes numbered `S01E00` (a pilot, a special)
-are dropped by Kino, whose episode numbers start at 1.
+## Ajustes
 
-## Your own addresses (Configurar)
+En Ajustes > Plugins > SusejingOst:
 
-Under Ajustes > Plugins > Internet Archive > Configurar the person can fill up to six archive.org
-addresses (Dirección 1 to 6), each with an optional category name (Categoría 1 to 6):
+- **Estado**: el resumen de la memoria del plugin (qué tiene cacheado, desde qué versión).
+- **Sondear KHInsider**: diagnóstico de la fuente: el menú de plataformas, un álbum de
+  prueba, y olfatea la URL real de una pista (código HTTP, tipo de contenido y primeros
+  bytes) para ver qué recibe Kino.
+- **Calidad de audio**: MP3 (compatible con todo) o FLAC (sin pérdida, cuando el álbum lo trae).
 
-| Address | What it lists |
-| --- | --- |
-| `https://archive.org/details/<collection>` | the videos of that collection |
-| `https://archive.org/details/<item>` | that item (one with no collection filed under it): a single video is one card; an item with several videos is one card per video (`<item>~1`, `<item>~2`, ...), each playing its own file, and a search also looks at their titles |
-| `https://archive.org/search?query=...` | the videos a search returns (movies only) |
+## Hosts
 
-Each address becomes a Home row of its own, before the three built-in ones, newest additions first
-(`addeddate desc`), with the same "Ver más" paging. Addresses that share a category name (capitals
-do not matter; the row keeps the first spelling) are merged into one row for that name, asked of
-archive.org as a single `OR` query. A category with no valid address behind it makes no row. What is
-inside the addresses is also searched (by every title asked, in one request), and comes first in Kino's search results, unranked. Anything that is not
-archive.org, or not one of the three forms above, is ignored: the plugin only ever talks to
-archive.org. With no addresses the plugin behaves exactly as before.
+El manifiesto declara `downloads.khinsider.com`, `vgmtreasurechest.com`,
+`vgmsite.com` (con sus comodines) y `lrclib.net`: el plugin solo habla con esos.
+Kino muestra la lista antes de instalar.
 
-These are twelve plain settings (`url1`/`cat1` ... `url6`/`cat6`), so the manifest stays at apiVersion 3 and installs
-on every Kino from 0.9.43 on. Versions 1.3.0 to 1.4.1 used one `list` setting (`sources`, apiVersion 4) that Kino
-0.9.43 could not install; addresses saved in that list are not carried over and have to be typed again.
+## Instálalo en Kino
 
-## Hosts, and why `*.archive.org`
-
-The manifest declares `archive.org` and `*.archive.org`, and the plugin can only talk to those.
-`https://archive.org/download/...` answers with a redirect to a storage node such as
-`dn720705.ca.archive.org`, and a wildcard does not cover its own bare domain (`*.archive.org` does
-not match `archive.org`), so both are listed. Kino shows the list to the person before installing.
-
-## Install it in Kino
-
-In Kino open Ajustes > Plugins and type the address of this repository:
+En Kino abre Ajustes > Plugins > Añadir plugin y escribe la dirección de este repositorio:
 
 ```
-kinotvapp/kino-plugin-archive
+Susejing/SusejingOst
 ```
 
-Kino reads `kino-plugin.json` and `plugin.js` from the repository root, shows the hosts the plugin
-will reach and asks for approval before anything runs.
+Kino lee `kino-plugin.json` y `plugin.js` de la raíz, muestra los hosts y pide
+aprobación antes de ejecutar nada. Desde la 1.1.3 el manifiesto declara su `icon.png`,
+así que la tarjeta lleva el arte propio del plugin.
 
-## Write your own plugin
+## Historia corta
 
-This repository is also the starting point for your own plugin:
+- **1.1.3** — El icono que faltaba: el manifiesto declara `icon.png` (el arte nuevo,
+  512×512) y el repositorio queda limpio del material del ejemplo que le sirvió de base.
+- **1.1.2** — El plugin no cargaba: la línea 1 había perdido el `/*` de su cabecera.
+- **1.1.0 / 1.1.1** — Cola «panel», pantalla «Explorar», letras y descargas.
+- **0.1.x / 0.2.0** — Los primeros pasos: ids válidos, la URL verdadera del CDN,
+  el extractor del reproductor del sitio.
 
-- The same guide is online, with a page per topic: <https://kinotvapp.github.io/kino-plugins/> ([first plugin](https://kinotvapp.github.io/kino-plugins/first-plugin/), [manifest](https://kinotvapp.github.io/kino-plugins/manifest/), [contract](https://kinotvapp.github.io/kino-plugins/contract/), [example plugins](https://kinotvapp.github.io/kino-plugins/examples/)).
-- [`GUIDE.md`](GUIDE.md) is the authoring guide: file layout, manifest and settings, the five
-  functions your code can export, the `kino` API, every limit, the quirks of the JavaScript engine
-  and five cookbook recipes.
-- [`contract.json`](contract.json) holds every number and rule Kino enforces, and
-  [`kino.d.ts`](kino.d.ts) declares the `kino` API for your editor.
-- [`sdk/`](sdk) lets you run and test a plugin on your computer with Node 18 or newer, using the same
-  `kino` API as the app and checking what you return the way Kino does:
+## Licencia
 
-```
-node sdk/run.mjs ./plugin.js search "metropolis"
-node sdk/run.mjs ./plugin.js home
-node sdk/run.mjs ./plugin.js browse films 2
-node sdk/validate.mjs .
-node sdk/init.mjs ../my-plugin --host example.com
-```
-
-Copy `plugin.js` and `kino-plugin.json`, change them, and publish your repository the same way.
-
-## License
-
-The code in this repository is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 kinotvapp.
-
-## License note
-
-What this plugin plays is not ours to license: the videos are public domain or carry the license
-their uploader chose on archive.org. Check an item's page before you reuse or redistribute it.
+El código de este repositorio está bajo la [Apache License 2.0](LICENSE).
+Copyright 2026 Susejing. SusejingOst salió del plugin de ejemplo de
+[kinotvapp](https://github.com/kinotvapp) para Kino; el audio que reproduce pertenece
+a KHInsider y a quien subió cada álbum: escúchalo, no lo redistribuyas.
