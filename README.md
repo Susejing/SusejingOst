@@ -51,6 +51,14 @@ Kino lee `kino-plugin.json` y `plugin.js` de la raíz, muestra los hosts y pide
 aprobación antes de ejecutar nada. Desde la 1.1.3 el manifiesto declara su `icon.png`,
 así que la tarjeta lleva el arte propio del plugin.
 
+## Verificación de Telegram
+
+SusejingOst usa la verificación oficial de Kino: para usarlo hay que estar verificado en el [grupo de Telegram de Kino](https://t.me/Kinoapptv). Al instalar o actualizar, Kino te invita a unirte y vincular tu cuenta de Telegram (una sola vez por aparato); la primera vez que abras SusejingOst verás un candado con un botón **«Verificar ahora»** y otro para unirte al grupo.
+
+- La verificación se guarda en tu aparato y no caduca, pero se repite si reinstalas el plugin o si apagas «Dejar que sepa mi usuario de Telegram» en Ajustes.
+- Kino le da al plugin un identificador estable de tu Telegram (un pseudónimo), nunca tu nombre ni tu número.
+
+
 ## Historia corta
 
 - **1.1.3** — El icono que faltaba: el manifiesto declara `icon.png` (el arte nuevo,

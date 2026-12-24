@@ -1,7 +1,7 @@
 {
   "id": "susejingost",
   "name": "SusejingOst",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -17,7 +17,8 @@
     "resolve",
     "download",
     "screen",
-    "lyrics"
+    "lyrics",
+    "identity"
   ],
   "panel": {
     "label": "Cola",
@@ -82,7 +83,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "486625efab236a0ded3e0903c85f1d2b45a2b8e2ac68f3f9e6931b53a9afee36e0393cfb42de03e3c7a5e65dc3db74c4386a6e654c438e591f377bb534462008"
+    "value": "5ea77b356f5c2b8370d1590274df9d821a5b68c5a6b05649539af4dac01ecc2c79ec108888587533cb582d72eff188e507dd793b2db7aa26954c3917db937105"
   },
   "appThemes": [
     {
